@@ -218,6 +218,37 @@ class MusicAssistantTest {
         assertEquals(4, server.requestCount)
     }
 
+    @Test
+    fun recommendationsLoadBothInlineAndLazyRowsAndIgnoreFolders() = runBlocking {
+        respond("""[
+            {"name":"Recently played","provider":"library","item_id":"recent"},
+            {"name":"New","items":[{"uri":"lib://album/1","name":"The Record","media_type":"album"}]},
+            {"name":"Empty","items":[{"media_type":"folder","uri":"folder://all"}]}
+        ]""")
+        respond("""[{"uri":"lib://track/8","name":"Blue","media_type":"track","image":{"proxy_id":"cover"}}]""")
+        val rows = api.recommendations()
+        assertEquals(listOf("Recently played", "New"), rows.map { it.title })
+        assertEquals("Blue", rows.first().items.single().title)
+        assertEquals("album", rows.last().items.single().kind)
+        args("music/recommendations")
+        val request = args("music/recommendations/items")
+        assertEquals("recent", request.getString("item_id"))
+        assertEquals("library", request.getString("provider"))
+    }
+
+    @Test
+    fun speakerPairingAndVisibilityOnlyAffectThisPlayer() = runBlocking {
+        respond("true")
+        api.pairSpeaker("pairing-example")
+        assertEquals("pairing-example", args("sendspin/pair_web_player").getString("pairing_token"))
+        respond("true")
+        api.exposeSpeaker("example-tv")
+        val save = args("config/players/save")
+        assertEquals("example-tv", save.getString("player_id"))
+        assertEquals(1, save.getJSONObject("values").length())
+        assertFalse(save.getJSONObject("values").getBoolean("hide_in_ui"))
+    }
+
     private fun respond(body: String, status: Int = 200) {
         server.enqueue(MockResponse.Builder().code(status).body(body).build())
     }

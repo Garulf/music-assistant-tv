@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "MusicAssistantTV"
-include(":app")
+include(":app", ":sendspin")

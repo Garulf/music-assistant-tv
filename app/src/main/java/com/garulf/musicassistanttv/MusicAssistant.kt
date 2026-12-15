@@ -4,6 +4,11 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -47,6 +52,15 @@ class MusicAssistant internal constructor(baseUrl: String, token: String, http: 
     }
     private val nextId = AtomicLong()
 
+    internal suspend fun pairSpeaker(token: String) {
+        command("sendspin/pair_web_player", JSONObject().put("pairing_token", token))
+    }
+
+    internal suspend fun exposeSpeaker(playerId: String) {
+        val values = JSONObject().put("hide_in_ui", false)
+        command("config/players/save", JSONObject().put("player_id", playerId).put("values", values))
+    }
+
     override suspend fun players(): List<Player> =
         command("players/all").objects().mapNotNull { player ->
             val id = player.text("player_id") ?: return@mapNotNull null
@@ -71,6 +85,33 @@ class MusicAssistant internal constructor(baseUrl: String, token: String, http: 
         return command("music/${kind}s/library_items", args).objects().map {
             item(it, kind, favoriteOnly = favoriteOnly)
         }
+    }
+
+    override suspend fun recommendations(): List<Shelf> = coroutineScope {
+        val limit = Semaphore(3)
+        command("music/recommendations").objects().take(8).map { row ->
+            async {
+                val title = row.text("name") ?: return@async null
+                val entries = row.optJSONArray("items") ?: run {
+                    val provider = row.text("provider") ?: return@async null
+                    val id = row.text("item_id") ?: return@async null
+                    val args = JSONObject().put("provider", provider).put("item_id", id)
+                    try {
+                        limit.withPermit { command("music/recommendations/items", args) as? JSONArray }
+                    } catch (_: MusicError) {
+                        null
+                    }
+                } ?: return@async null
+                val items = (0 until entries.length()).mapNotNull { index ->
+                    val media = entries.optJSONObject(index) ?: return@mapNotNull null
+                    if (media.text("uri") == null ||
+                        media.text("media_type") !in setOf("album", "track", "playlist", "radio", "artist")
+                    ) return@mapNotNull null
+                    item(media)
+                }.distinctBy { it.uri }.take(18)
+                if (items.isEmpty()) null else Shelf(title, items)
+            }
+        }.awaitAll().filterNotNull()
     }
 
     override suspend fun search(query: String): List<MusicItem> {

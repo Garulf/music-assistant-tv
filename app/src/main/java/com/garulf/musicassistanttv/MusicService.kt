@@ -2,6 +2,8 @@ package com.garulf.musicassistanttv
 
 data class Player(val id: String, val name: String, val volume: Int? = null)
 
+data class Shelf(val title: String, val items: List<MusicItem>)
+
 data class MusicItem(
     val uri: String,
     val title: String,
@@ -32,6 +34,7 @@ enum class Transport { TOGGLE, PLAY, PAUSE, PREVIOUS, NEXT, VOLUME_UP, VOLUME_DO
 class MusicError(message: String) : Exception(message)
 
 interface MusicService {
+    suspend fun recommendations(): List<Shelf> = emptyList()
     suspend fun players(): List<Player>
     suspend fun library(section: Section, offset: Int, limit: Int, favoriteOnly: Boolean = section == Section.FAVORITES): List<MusicItem>
     suspend fun search(query: String): List<MusicItem>
