@@ -144,6 +144,24 @@ class TvNavigationTest {
         screen.onNodeWithText("Redshift").assertDoesNotExist()
     }
 
+    @Test
+    fun queueCoversFollowFocusAndJumpToTheSelectedTrack() {
+        awaitPreview()
+        screen.onNodeWithContentDescription("Now playing").performClick()
+        screen.onNodeWithContentDescription("Pause").performKeyInput { pressKey(Key.DirectionDown) }
+        screen.onNodeWithContentDescription("Queue item 1, Beyond the Tide").assertIsFocused()
+            .performKeyInput { pressKey(Key.DirectionRight) }
+        screen.onNodeWithContentDescription("Queue item 2, Slow Drift").assertIsFocused()
+        screenshot("covers")
+        screen.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionCenter) }
+        screen.onNodeWithText("Slow Drift").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Pause").assertIsFocused()
+        screen.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
+        screen.onNodeWithContentDescription("Queue item 2, Slow Drift").assertIsFocused().assertIsSelected()
+        screen.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionUp) }
+        screen.onNodeWithContentDescription("Pause").assertIsFocused()
+    }
+
     private fun elapsedSeconds(): Int {
         val label = screen.onNodeWithTag("elapsed").fetchSemanticsNode()
             .config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text

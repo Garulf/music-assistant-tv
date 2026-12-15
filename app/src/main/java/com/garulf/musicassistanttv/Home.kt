@@ -43,22 +43,33 @@ fun NowPlaying(model: MusicModel, item: MusicItem) {
     var showControls by remember { mutableStateOf(true) }
     var interaction by remember { mutableIntStateOf(0) }
     val playing = model.playback.playing
-    LaunchedEffect(interaction, item.uri, playing, model.panel) {
+    val hasQueue = model.playback.total > 0
+    var browsing by remember(hasQueue) { mutableStateOf(false) }
+    val covers = remember(model.playback.queueId) { mutableMapOf<Int, FocusRequester>() }
+    fun focusCurrent(): Boolean = covers[model.playback.index.coerceAtLeast(0)]?.requestFocus() == true
+    LaunchedEffect(interaction, item.uri, playing, model.panel, browsing) {
         showControls = true
-        if (playing && model.panel == null) {
+        if (playing && model.panel == null && !browsing) {
             delay(8000)
             showControls = false
         }
     }
     val opacity by animateFloatAsState(if (showControls) 1f else 0f, tween(280))
-    val artwork by animateDpAsState(if (showControls) 288.dp else 349.dp, tween(400))
-    val top by animateDpAsState(if (showControls) 31.dp else 51.dp, tween(400))
+    val artwork by animateDpAsState(
+        if (hasQueue) { if (showControls) 218.dp else 280.dp }
+        else if (showControls) 288.dp else 349.dp, tween(400),
+    )
+    val top by animateDpAsState(
+        if (hasQueue) { if (showControls) 18.dp else 36.dp }
+        else if (showControls) 31.dp else 51.dp, tween(400),
+    )
     Box(
         Modifier.fillMaxSize().onPreviewKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             interaction++
             if (showControls || event.key == Key.Back) return@onPreviewKeyEvent false
             showControls = true
+            if (event.key == Key.DirectionDown && focusCurrent()) return@onPreviewKeyEvent true
             play.requestFocus()
             event.key != Key.DirectionCenter && event.key != Key.Enter
         },
@@ -69,7 +80,7 @@ fun NowPlaying(model: MusicModel, item: MusicItem) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Cover(item, Modifier.size(artwork).shadow(26.dp, RoundedCornerShape(12.dp)), 12.dp)
-            Spacer(Modifier.height(15.dp))
+            Spacer(Modifier.height(if (hasQueue) 9.dp else 15.dp))
             Label(item.title, 27, Color.White, FontWeight.Bold, spacing = -.55f)
             Label(listOf(item.subtitle, item.album).filter { it.isNotBlank() }.distinct().joinToString("  ·  "),
                 17, Color.White.copy(.8f), modifier = Modifier.padding(top = 3.dp))
@@ -88,12 +99,18 @@ fun NowPlaying(model: MusicModel, item: MusicItem) {
             PlayerSelector(model)
         }
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 53.dp, vertical = 30.dp)
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 53.dp, end = 53.dp, bottom = if (hasQueue) 138.dp else 30.dp)
                 .graphicsLayer { alpha = opacity },
         ) {
             Timeline(model, cinema = true)
-            Spacer(Modifier.height(13.dp))
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Spacer(Modifier.height(if (hasQueue) 7.dp else 13.dp))
+            Box(
+                Modifier.fillMaxWidth().onPreviewKeyEvent {
+                    it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown &&
+                        focusCurrent()
+                },
+                contentAlignment = Alignment.Center,
+            ) {
                 Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
                     FavoriteButton(model, item)
                     Spacer(Modifier.width(11.dp))
@@ -125,6 +142,15 @@ fun NowPlaying(model: MusicModel, item: MusicItem) {
                     }
                     Pill("Queue", { model.navigate(Page.QUEUE) }, base = Frost, icon = Glyph.QUEUE)
                 }
+            }
+        }
+        if (hasQueue) {
+            key(model.playback.queueId) {
+                QueueShelf(
+                    model, play, covers, { browsing = it },
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)
+                        .graphicsLayer { alpha = .72f + opacity * .28f },
+                )
             }
         }
     }

@@ -356,6 +356,13 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    suspend fun fetchQueue(queueId: String, offset: Int, limit: Int): List<MusicItem>? = try {
+        service.queue(queueId, offset, limit)
+    } catch (e: Exception) {
+        notifyUser(e.friendlyMessage())
+        null
+    }
+
     fun transport(action: Transport) = command { player, _ -> control(player.id, action) }
 
     fun play(item: MusicItem, append: Boolean) = command(refreshQueue = true) { player, state ->
