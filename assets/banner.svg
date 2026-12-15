@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+  <defs>
+    <linearGradient id="base" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#174d78"/>
+      <stop offset="1" stop-color="#081622"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#base)" d="M0 0h640v360H0z"/>
+  <g stroke="#238fce" fill="none" opacity=".24" stroke-width="3">
+    <path d="M-80 254Q80 440 330 310T740 165"/>
+    <path d="M-80 270Q80 453 330 330T740 177"/>
+    <path d="M-80 286Q80 466 330 350T740 189"/>
+    <path d="M-80 302Q80 479 330 370T740 201"/>
+  </g>
+  <path stroke-width="18" stroke="#43b4ff" stroke-linecap="round"
+        d="M90 166v28m30-56v84m30-112v140m30-101v62m30-44v26"/>
+  <g font-family="DejaVu Sans" font-weight="bold" font-size="62" fill="#fff">
+    <text x="252" y="169">Music</text>
+    <text x="252" y="236">Assistant</text>
+  </g>
+</svg>

@@ -1,0 +1,329 @@
+package com.garulf.musicassistanttv
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+enum class Page(val label: String) {
+    HOME("Home"), LIBRARY("Library"), SEARCH("Search"), QUEUE("Queue")
+}
+
+sealed interface Panel {
+    data object Server : Panel
+    data object Outputs : Panel
+    data class Actions(val item: MusicItem) : Panel
+}
+
+private const val PAGE_SIZE = 48
+
+class MusicModel(app: Application) : AndroidViewModel(app) {
+    private val store = ConnectionStore(app)
+    private var service: MusicService = PreviewLibrary()
+    private var preferredId by mutableStateOf<String?>(null)
+    private val commandLock = Mutex()
+    private var connectionJob: Job? = null
+    private var catalogJob: Job? = null
+    private var notification: Job? = null
+
+    var page by mutableStateOf(Page.HOME)
+        private set
+    var panel by mutableStateOf<Panel?>(null)
+        internal set
+    var section by mutableStateOf(Section.ALBUMS)
+        private set
+    var query by mutableStateOf("")
+    var server by mutableStateOf("")
+        private set
+    var ready by mutableStateOf(false)
+        private set
+    var connecting by mutableStateOf(false)
+        private set
+    var saved by mutableStateOf(false)
+        private set
+    var connectionError by mutableStateOf<String?>(null)
+        private set
+    var notice by mutableStateOf<String?>(null)
+        private set
+    var outputs by mutableStateOf(emptyList<Player>())
+        private set
+    val player get() = outputs.find { it.id == preferredId }
+    var playback by mutableStateOf(Playback(""))
+        private set
+    var upcoming by mutableStateOf(emptyList<MusicItem>())
+        private set
+    var albums by mutableStateOf(emptyList<MusicItem>())
+        private set
+    var catalog by mutableStateOf(emptyList<MusicItem>())
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var hasMore by mutableStateOf(false)
+        private set
+    var catalogError by mutableStateOf<String?>(null)
+        private set
+    var playbackError by mutableStateOf<String?>(null)
+        private set
+    val preview get() = server.isBlank()
+
+    init {
+        restore()
+    }
+
+    fun restore() = changeServer {
+        saved = true
+        val connection = withContext(Dispatchers.IO) { store.load() }
+        saved = connection != null
+        if (connection == null) {
+            activate(PreviewLibrary(), null)
+        } else {
+            server = connection.url
+            activate(MusicAssistant(connection.url, connection.token), connection)
+        }
+    }
+
+    fun connect(address: String, token: String) = changeServer {
+        val connection = Connection(serverUrl(address), token.trim())
+        activate(MusicAssistant(connection.url, connection.token), connection, save = true)
+    }
+
+    fun forget() = changeServer {
+        withContext(Dispatchers.IO) { store.clear() }
+        saved = false
+        activate(PreviewLibrary(), null)
+    }
+
+    private fun changeServer(block: suspend () -> Unit) {
+        connectionJob?.cancel()
+        connectionError = null
+        connecting = true
+        connectionJob = viewModelScope.launch {
+            try {
+                block()
+            } catch (e: Exception) {
+                connectionError = e.friendlyMessage()
+                panel = Panel.Server
+            } finally {
+                connecting = false
+            }
+        }
+    }
+
+    private suspend fun activate(client: MusicService, connection: Connection?, save: Boolean = false) {
+        val devices = client.players()
+        val id = connection?.playerId ?: devices.firstOrNull()?.id
+        if (save) {
+            requireNotNull(connection)
+            withContext(Dispatchers.IO) { store.save(Connection(connection.url, connection.token, id)) }
+        }
+        catalogJob?.cancel()
+        service = client
+        server = connection?.url.orEmpty()
+        saved = connection != null
+        outputs = devices
+        preferredId = id
+        playback = Playback(id.orEmpty())
+        upcoming = emptyList()
+        albums = emptyList()
+        query = ""
+        ready = true
+        panel = if (save && devices.size > 1) Panel.Outputs else null
+        navigate(Page.HOME)
+        refresh(forceQueue = true)
+    }
+
+    fun dismiss() {
+        if (connecting) return
+        panel = null
+        connectionError = null
+    }
+
+    fun choose(player: Player) {
+        panel = null
+        if (page == Page.QUEUE) {
+            catalogJob?.cancel()
+            catalog = emptyList()
+            loading = true
+        }
+        preferredId = player.id
+        playback = Playback(player.id)
+        upcoming = emptyList()
+        viewModelScope.launch {
+            if (!preview) {
+                try {
+                    withContext(Dispatchers.IO) { store.select(player.id) }
+                } catch (e: Exception) {
+                    notifyUser(e.friendlyMessage())
+                }
+            }
+            refresh(forceQueue = true)
+        }
+    }
+
+    fun navigate(destination: Page, filter: Section = section) {
+        page = destination
+        section = filter
+        reload()
+    }
+
+    fun reload(more: Boolean = false) {
+        if (more && (loading || !hasMore)) return
+        catalogJob?.cancel()
+        val tab = page
+        val offset = if (more) catalog.size else 0
+        if (!more) catalog = emptyList()
+        catalogError = null
+        hasMore = false
+        val search = query.trim()
+        val queueId = playback.queueId
+        catalogJob = viewModelScope.launch {
+            loading = true
+            try {
+                val results = when (tab) {
+                    Page.HOME -> service.library(Section.ALBUMS, 0, 16)
+                    Page.LIBRARY -> service.library(section, offset, PAGE_SIZE)
+                    Page.SEARCH -> if (search.isBlank()) emptyList() else service.search(search)
+                    Page.QUEUE -> if (queueId.isEmpty()) emptyList()
+                        else service.queue(queueId, offset, PAGE_SIZE)
+                }
+                if (tab == Page.HOME) albums = results else catalog = catalog + results
+                hasMore = when (tab) {
+                    Page.QUEUE -> results.isNotEmpty() && catalog.size < playback.total
+                    Page.LIBRARY -> results.size == PAGE_SIZE
+                    else -> false
+                }
+            } catch (e: Exception) {
+                catalogError = e.friendlyMessage()
+                hasMore = more
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    suspend fun monitor() {
+        while (true) {
+            if (ready && !connecting) refresh()
+            delay(if (preview) 1000 else 5000)
+        }
+    }
+
+    private suspend fun refresh(forceQueue: Boolean = false) {
+        commandLock.withLock {
+            try {
+                readPlayer(forceQueue)
+            } catch (e: Exception) {
+                playbackError = e.friendlyMessage()
+                if (page == Page.QUEUE && catalog.isEmpty()) {
+                    loading = false
+                    catalogError = playbackError
+                }
+            }
+        }
+    }
+
+    private suspend fun readPlayer(forceQueue: Boolean) {
+        val client = service
+        val devices = client.players()
+        if (client !== service) return
+        outputs = devices
+        if (preferredId == null) preferredId = devices.firstOrNull()?.id
+        val selected = player
+        if (selected == null) {
+            playback = Playback("")
+            upcoming = emptyList()
+            playbackError = if (devices.isEmpty()) "No players online" else "Choose an available player"
+            if (page == Page.QUEUE) {
+                catalogJob?.cancel()
+                catalog = emptyList()
+                loading = false
+                catalogError = playbackError
+            }
+            return
+        }
+        val current = client.playback(selected)
+        if (client !== service || selected.id != preferredId) return
+        val old = playback
+        playback = current
+        playbackError = null
+        val queueChanged = old.queueId != current.queueId || old.total != current.total ||
+            old.shuffled != current.shuffled
+        val trackChanged = old.index != current.index || old.current != current.current
+        if (queueChanged || trackChanged) upcoming = emptyList()
+        if (page == Page.QUEUE && (forceQueue || queueChanged)) reload()
+        if (forceQueue || queueChanged || trackChanged || (upcoming.isEmpty() && current.index + 1 < current.total)) {
+            val items = if (current.index + 1 >= current.total) emptyList()
+                else client.queue(current.queueId, current.index + 1, 3)
+            if (client === service && selected.id == preferredId) upcoming = items
+        }
+    }
+
+    private fun command(
+        refreshQueue: Boolean = false,
+        action: suspend MusicService.(Player, Playback) -> Unit,
+    ) {
+        val selected = player ?: run {
+            panel = Panel.Outputs
+            return
+        }
+        val client = service
+        val target = playback.queueId
+        viewModelScope.launch {
+            commandLock.withLock {
+                if (selected.id != player?.id || client !== service || playback.queueId != target) return@withLock
+                try {
+                    client.action(selected, playback)
+                    if (client === service && selected.id == preferredId) readPlayer(refreshQueue)
+                } catch (e: Exception) {
+                    notifyUser(e.friendlyMessage())
+                }
+            }
+        }
+    }
+
+    fun transport(action: Transport) = command { player, _ -> control(player.id, action) }
+
+    fun play(item: MusicItem, append: Boolean) = command(refreshQueue = true) { player, state ->
+        play(state.queueId, item.uri, append)
+        if (player.id != preferredId || this !== service) return@command
+        panel = null
+        if (append) notifyUser("Added to queue") else navigate(Page.HOME)
+    }
+
+    fun jump(index: Int) = command { player, state ->
+        jump(state.queueId, index)
+        if (player.id == preferredId && this === service) navigate(Page.HOME)
+    }
+
+    fun seekBy(delta: Int) = command { player, state ->
+        val duration = state.current?.duration ?: 0
+        if (duration > 0) seek(player.id, (state.elapsed + delta).coerceIn(0, duration))
+    }
+
+    fun shuffle() = command { _, state -> shuffle(state.queueId, !state.shuffled) }
+
+    private fun notifyUser(message: String) {
+        notice = message
+        notification?.cancel()
+        notification = viewModelScope.launch {
+            delay(4100)
+            notice = null
+        }
+    }
+}
+
+private fun Exception.friendlyMessage() = when (this) {
+    is CancellationException -> throw this
+    is MusicError -> message ?: "Music Assistant could not complete this action."
+    else -> "Could not complete this action. Please try again."
+}
