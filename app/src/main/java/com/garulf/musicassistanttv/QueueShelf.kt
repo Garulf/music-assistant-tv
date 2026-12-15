@@ -122,7 +122,7 @@ private fun QueueCover(
     val scale by animateFloatAsState(if (focused) 1.08f else 1f, tween(115))
     val outline = when {
         focused -> Color.White
-        active -> Sky
+        active -> Accent
         else -> Color.Transparent
     }
     Box(

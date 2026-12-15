@@ -20,6 +20,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -30,15 +31,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import coil3.compose.AsyncImage
 
-val Ink = Color(0xff101418)
-val Soft = Color(0xffe0e2e9)
-val Muted = Color(0xffb4bdc6)
-val Sky = Color(0xff4fcdf7)
-val Blue = Color(0xff18bcf2)
-val Blush = Color(0xffffb1c8)
-val Surface = Color(0xff1c2024)
-val Frost = Color.White.copy(alpha = .10f)
-val Edge = 23.dp
+val Ink = Color(0xff100f14)
+val Soft = Color(0xffecebf0)
+val Muted = Color(0xffb8b4bf)
+val Accent = Color(0xffff5071)
+val Blush = Color(0xffff8298)
+val Surface = Color(0xff252329)
+val Frost = Color.White.copy(alpha = .11f)
+val Edge = 38.dp
 
 @Composable
 fun InitialFocus(target: FocusRequester, vararg keys: Any?) {
@@ -82,19 +82,18 @@ fun KeyButton(
     val shape = RoundedCornerShape(radius)
     val fill = when {
         focused -> Color.White
-        selected -> Color(0xff004c6b)
+        selected -> Color.White.copy(.16f)
         else -> base
     }
     val foreground = when {
         focused -> Ink
-        selected -> Color(0xffcbe6ff)
+        selected -> Color.White
         else -> tint
     }
     Row(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .then(if (focused) Modifier.border(1.5.dp, Color.White.copy(.65f), shape) else Modifier)
-            .padding(3.dp)
+            .padding(2.dp)
             .background(fill, shape)
             .onFocusChanged { focused = it.isFocused }
             .semantics { contentDescription = label }
@@ -130,21 +129,29 @@ fun Pill(
 }
 
 @Composable
-fun Cover(item: MusicItem?, modifier: Modifier, radius: Dp = 7.dp) {
+fun Cover(item: MusicItem?, modifier: Modifier, radius: Dp = 8.dp) {
     val art = item?.image
+    val colors = listOf(Color(0xff8e3651), Color(0xff335371), Color(0xff4c347d), Color(0xff357267))
+    val color = colors[(item?.title.hashCode()).mod(colors.size)]
     Box(
-        modifier.clip(RoundedCornerShape(radius)).background(Color(0xff31353a)),
+        modifier.clip(RoundedCornerShape(radius)).background(Brush.linearGradient(listOf(color, Ink))),
         contentAlignment = Alignment.Center,
     ) {
-        Symbol(Glyph.RECORD, 28.dp, Muted)
-        if (art != null && art.startsWith("cover:")) {
+        Symbol(if (item?.kind == "playlist") Glyph.PLAYLIST else Glyph.TRACK, 28.dp, Soft.copy(.6f))
+        if (art != null && (art.startsWith("cover:") || art.startsWith("mix:"))) {
+            val mix = art.startsWith("mix:")
             val id = art.substringAfter(':').toInt()
-            val records = checkNotNull(LocalRecords.current)
-            val width = records.width / 3
+            val records = checkNotNull(if (mix) LocalMixes.current else LocalRecords.current)
+            val width = records.width / if (mix) 1 else 3
+            val height = records.height / 3
             Canvas(Modifier.fillMaxSize()) {
+                val ratio = size.width / size.height
+                val sw = minOf(width, (height * ratio).toInt()) - 4
+                val sh = minOf(height, (width / ratio).toInt()) - 4
                 drawImage(
-                    records, srcOffset = IntOffset(id % 3 * width + 2, id / 3 * width + 2),
-                    srcSize = IntSize(width - 4, width - 4),
+                    records, srcOffset = IntOffset((if (mix) 0 else id % 3 * width) + (width - sw) / 2,
+                        (if (mix) id else id / 3) * height + (height - sh) / 2),
+                    srcSize = IntSize(sw, sh),
                     dstSize = IntSize(size.width.toInt(), size.height.toInt()),
                 )
             }
@@ -157,7 +164,7 @@ fun Cover(item: MusicItem?, modifier: Modifier, radius: Dp = 7.dp) {
 @Composable
 fun ArtworkTile(item: MusicItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.045f else 1f, tween(120))
+    val scale by animateFloatAsState(if (focused) 1.055f else 1f, tween(145))
     Column(
         modifier.onFocusChanged { focused = it.isFocused }
             .clickable(
@@ -168,14 +175,14 @@ fun ArtworkTile(item: MusicItem, onClick: () -> Unit, modifier: Modifier = Modif
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f)
                 .graphicsLayer { scaleX = scale; scaleY = scale }
-                .border(2.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(10.dp))
+                .border(2.5.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(11.dp))
                 .padding(3.5.dp),
         ) {
             Cover(item, Modifier.fillMaxSize())
         }
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 3.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Label(item.title, 13, Color.White, FontWeight.Bold, Modifier.weight(1f))
+            Label(item.title, 14, Color.White, FontWeight.SemiBold, Modifier.weight(1f), spacing = -.2f)
             if (item.favorite) Symbol(Glyph.HEART_FILLED, 13.dp, Blush)
         }
         Label(item.subtitle.ifBlank { item.kind.replaceFirstChar { it.uppercase() } }, 12,

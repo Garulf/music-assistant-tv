@@ -23,8 +23,8 @@ class PreviewLibrary(private val clock: () -> Long = System::currentTimeMillis) 
     ).mapIndexed { i, name ->
         albums[i].copy(uri = "track:$i", title = name, album = albums[i].title, duration = 262 - i * 9, kind = "track")
     }
-    private val playlists = listOf("Late night", "On the road", "Sunday morning").mapIndexed { i, name ->
-        MusicItem("playlist:$i", name, "3 tracks", "cover:${i + 3}", kind = "playlist")
+    private val playlists = listOf("After Hours", "Coastal Drive", "Sunday Morning").mapIndexed { i, name ->
+        MusicItem("playlist:$i", name, "3 tracks", "mix:$i", kind = "playlist")
     }
     private val favorites = tracks.filterIndexed { index, _ -> index % 2 == 0 }.mapTo(mutableSetOf()) { it.uri }
     private val rooms = listOf(Player("lounge", "Living Room", 42), Player("desk", "Office", 28))

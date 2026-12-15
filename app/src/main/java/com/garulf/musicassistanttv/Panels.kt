@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import com.garulf.musicassistanttv.speaker.TvSpeaker
 
 @Composable
 fun Panels(model: MusicModel) {
@@ -45,12 +46,15 @@ fun Panels(model: MusicModel) {
         InitialFocus(start, panel)
         Column(
             Modifier.imePadding().padding(vertical = 22.dp)
-                .width(if (server) 500.dp else 385.dp)
-                .background(Color(0xff20252b), RoundedCornerShape(14.dp))
+                .width(if (panel == Panel.Outputs || panel is Panel.Actions) 414.dp else 516.dp)
+                .background(Surface, RoundedCornerShape(23.dp))
                 .verticalScroll(rememberScrollState()).padding(25.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when (panel) {
+                Panel.Settings -> SettingsMenu(model, start)
+                Panel.Updates -> Updates(model.updater, start)
+                Panel.Speaker -> SpeakerSettings(model, start)
                 is Panel.Actions -> Actions(model, panel.item, start)
                 Panel.Outputs -> Outputs(model, start)
                 Panel.Server -> ServerForm(model, start)
@@ -66,7 +70,7 @@ private fun Actions(model: MusicModel, item: MusicItem, start: FocusRequester) {
         Cover(item, Modifier.size(84.dp))
         Spacer(Modifier.width(16.dp))
         Column {
-            Label(item.kind.uppercase(), 11, Sky, FontWeight.Bold, spacing = 1.5f)
+            Label(item.kind.uppercase(), 11, Blush, FontWeight.Bold, spacing = 1.5f)
             Label(item.title, 23, Color.White, FontWeight.Bold)
             Label(item.subtitle, 14, Soft)
         }
@@ -89,8 +93,11 @@ private fun Actions(model: MusicModel, item: MusicItem, start: FocusRequester) {
 
 @Composable
 private fun Outputs(model: MusicModel, start: FocusRequester) {
+    val speaker by TvSpeaker.state.collectAsState()
     Label("Choose player", 24, Color.White, FontWeight.Bold)
-    if (model.outputs.isEmpty()) {
+    if (!model.preview && speaker.enabled && !speaker.connected) {
+        Text(speaker.message, color = Soft, fontSize = 14.sp)
+    } else if (model.outputs.isEmpty()) {
         Text(model.playbackError ?: "No players online. Check your Music Assistant server.", color = Soft)
     }
     model.outputs.forEach { device ->
@@ -102,11 +109,15 @@ private fun Outputs(model: MusicModel, start: FocusRequester) {
             Spacer(Modifier.width(12.dp))
             Symbol(Glyph.SPEAKER, 19.dp)
             Label(device.name, 15, modifier = Modifier.padding(horizontal = 10.dp).weight(1f))
+            if (!model.preview && speaker.playerId == device.id) {
+                Label("This TV", 13, modifier = Modifier.padding(end = 12.dp))
+            }
             if (selected) Symbol(Glyph.CHECK, 18.dp)
             Spacer(Modifier.width(12.dp))
         }
     }
-    Pill("Server settings", { model.panel = Panel.Server },
+    Pill(if (model.preview) "Connect server" else "This TV as a speaker",
+        { model.panel = if (model.preview) Panel.Server else Panel.Speaker },
         if (model.outputs.isEmpty()) Modifier.focusRequester(start) else Modifier, icon = Glyph.SETTINGS)
 }
 
@@ -142,7 +153,7 @@ private fun ServerForm(model: MusicModel, start: FocusRequester) {
     )
     model.connectionError?.let { Text(it, fontSize = 14.sp, lineHeight = 18.sp, color = Color(0xffffbc96)) }
     if (model.connecting) {
-        Label("Checking server…", color = Sky)
+        Label("Checking server…", color = Blush)
     } else {
         Row {
             Pill("Connect", submit, base = Frost)

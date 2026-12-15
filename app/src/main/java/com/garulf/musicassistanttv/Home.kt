@@ -39,9 +39,11 @@ import kotlinx.coroutines.delay
 @Composable
 fun NowPlaying(model: MusicModel, item: MusicItem) {
     val play = remember { FocusRequester() }
+    val volumeOrQueue = remember { FocusRequester() }
     InitialFocus(play)
     var showControls by remember { mutableStateOf(true) }
     var interaction by remember { mutableIntStateOf(0) }
+    var transportFocused by remember { mutableStateOf(true) }
     val playing = model.playback.playing
     val hasQueue = model.playback.total > 0
     var browsing by remember(hasQueue) { mutableStateOf(false) }
@@ -56,12 +58,8 @@ fun NowPlaying(model: MusicModel, item: MusicItem) {
     }
     val opacity by animateFloatAsState(if (showControls) 1f else 0f, tween(280))
     val artwork by animateDpAsState(
-        if (hasQueue) { if (showControls) 218.dp else 280.dp }
-        else if (showControls) 288.dp else 349.dp, tween(400),
-    )
-    val top by animateDpAsState(
-        if (hasQueue) { if (showControls) 18.dp else 36.dp }
-        else if (showControls) 31.dp else 51.dp, tween(400),
+        if (hasQueue) { if (showControls) 287.dp else 322.dp }
+        else if (showControls) 330.dp else 368.dp, tween(370),
     )
     Box(
         Modifier.fillMaxSize().onPreviewKeyEvent { event ->
@@ -75,72 +73,75 @@ fun NowPlaying(model: MusicModel, item: MusicItem) {
         },
     ) {
         AmbientArt(item.image)
-        Column(
-            Modifier.align(Alignment.TopCenter).padding(top = top).widthIn(max = 715.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Cover(item, Modifier.size(artwork).shadow(26.dp, RoundedCornerShape(12.dp)), 12.dp)
-            Spacer(Modifier.height(if (hasQueue) 9.dp else 15.dp))
-            Label(item.title, 27, Color.White, FontWeight.Bold, spacing = -.55f)
-            Label(listOf(item.subtitle, item.album).filter { it.isNotBlank() }.distinct().joinToString("  ·  "),
-                17, Color.White.copy(.8f), modifier = Modifier.padding(top = 3.dp))
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 34.dp, vertical = 25.dp)
-                .graphicsLayer { alpha = opacity },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Edge, vertical = 17.dp)
+            .graphicsLayer { alpha = opacity }, verticalAlignment = Alignment.CenterVertically) {
             KeyButton("Close player", model::back, Modifier.size(41.dp), base = Frost) {
-                Symbol(Glyph.DOWN, 19.dp)
+                Symbol(Glyph.DOWN, 18.dp)
             }
-            Spacer(Modifier.width(9.dp))
-            Label("Now Playing", 15, Color.White, FontWeight.SemiBold)
+            Spacer(Modifier.width(12.dp))
+            Label("Now Playing", 16, Color.White, FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
             PlayerSelector(model)
         }
-        Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 53.dp, end = 53.dp, bottom = if (hasQueue) 138.dp else 30.dp)
-                .graphicsLayer { alpha = opacity },
+        Row(
+            Modifier.fillMaxSize().padding(start = 58.dp, end = 67.dp, top = 60.dp,
+                bottom = if (hasQueue) 129.dp else 40.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Timeline(model, cinema = true)
-            Spacer(Modifier.height(if (hasQueue) 7.dp else 13.dp))
-            Box(
-                Modifier.fillMaxWidth().onPreviewKeyEvent {
-                    it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown &&
-                        focusCurrent()
-                },
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-                    FavoriteButton(model, item)
-                    Spacer(Modifier.width(11.dp))
-                    KeyButton(if (model.playback.shuffled) "Turn shuffle off" else "Turn shuffle on",
-                        model::shuffle, Modifier.size(43.dp), selected = model.playback.shuffled) {
-                        Symbol(Glyph.SHUFFLE, 23.dp)
+            Box(Modifier.width(340.dp), contentAlignment = Alignment.Center) {
+                Cover(item, Modifier.size(artwork).shadow(30.dp, RoundedCornerShape(16.dp)), 16.dp)
+            }
+            Spacer(Modifier.width(39.dp))
+            Column(Modifier.weight(1f)) {
+                if (item.album.isNotBlank()) {
+                    Label(item.album, 16, Color.White.copy(.72f), FontWeight.SemiBold)
+                    Spacer(Modifier.height(3.dp))
+                }
+                Label(item.title, 37, Color.White, FontWeight.Bold, spacing = -1.2f)
+                if (item.subtitle.isNotBlank()) {
+                    Label(item.subtitle, 22, Color.White.copy(.88f), FontWeight.Medium, spacing = -.4f)
+                }
+                Spacer(Modifier.height(23.dp))
+                Timeline(model, cinema = true)
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    Modifier.fillMaxWidth().graphicsLayer { alpha = opacity }.onPreviewKeyEvent {
+                        if (it.type != KeyEventType.KeyDown || it.key != Key.DirectionDown) false
+                        else if (transportFocused) focusCurrent() else volumeOrQueue.requestFocus()
+                    },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        KeyButton(if (model.playback.shuffled) "Turn shuffle off" else "Turn shuffle on",
+                            model::shuffle, Modifier.size(44.dp), selected = model.playback.shuffled) {
+                            Symbol(Glyph.SHUFFLE, 22.dp)
+                        }
+                        KeyButton("Previous track", { model.transport(Transport.PREVIOUS) }, Modifier.size(54.dp)) {
+                            Symbol(Glyph.PREVIOUS, 31.dp)
+                        }
+                        PlayButton(model, Modifier.size(67.dp).focusRequester(play).onFocusChanged { transportFocused = it.isFocused }, cinema = true)
+                        KeyButton("Next track", { model.transport(Transport.NEXT) }, Modifier.size(54.dp)) {
+                            Symbol(Glyph.NEXT, 31.dp)
+                        }
+                        FavoriteButton(model, item)
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(23.dp)) {
-                    KeyButton("Previous track", { model.transport(Transport.PREVIOUS) }, Modifier.size(51.dp)) {
-                        Symbol(Glyph.PREVIOUS, 29.dp)
-                    }
-                    PlayButton(model, Modifier.size(61.dp).focusRequester(play), cinema = true)
-                    KeyButton("Next track", { model.transport(Transport.NEXT) }, Modifier.size(51.dp)) {
-                        Symbol(Glyph.NEXT, 29.dp)
-                    }
-                }
-                Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth().graphicsLayer { alpha = opacity },
+                    verticalAlignment = Alignment.CenterVertically) {
                     model.player?.volume?.let { level ->
-                        KeyButton("Volume down", { model.transport(Transport.VOLUME_DOWN) }, Modifier.size(39.dp)) {
-                            Symbol(Glyph.MINUS, 17.dp)
+                        KeyButton("Volume down", { model.transport(Transport.VOLUME_DOWN) }, Modifier.size(38.dp)) {
+                            Symbol(Glyph.MINUS, 16.dp)
                         }
-                        Symbol(Glyph.VOLUME, 20.dp, Soft)
+                        Symbol(Glyph.VOLUME, 18.dp, Soft)
                         Label(" $level", 14, Soft)
-                        KeyButton("Volume up", { model.transport(Transport.VOLUME_UP) }, Modifier.size(39.dp)) {
-                            Symbol(Glyph.PLUS, 17.dp)
+                        KeyButton("Volume up", { model.transport(Transport.VOLUME_UP) }, Modifier.size(38.dp)) {
+                            Symbol(Glyph.PLUS, 16.dp)
                         }
-                        Spacer(Modifier.width(12.dp))
                     }
-                    Pill("Queue", { model.navigate(Page.QUEUE) }, base = Frost, icon = Glyph.QUEUE)
+                    Spacer(Modifier.weight(1f))
+                    Pill("Queue", { model.navigate(Page.QUEUE) }, Modifier.focusRequester(volumeOrQueue), base = Frost, icon = Glyph.QUEUE)
                 }
             }
         }
@@ -246,7 +247,7 @@ fun Timeline(model: MusicModel, cinema: Boolean = false) {
             Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(.20f), CircleShape))
             if (duration > 0) {
                 Box(Modifier.fillMaxWidth(ratio).height(if (focused) 6.dp else 4.dp)
-                    .background(if (focused || cinema) Color.White else Blue, CircleShape))
+                    .background(if (focused || cinema) Color.White else Accent, CircleShape))
                 if (focused) {
                     Box(Modifier.fillMaxWidth(ratio), contentAlignment = Alignment.CenterEnd) {
                         Box(Modifier.size(11.dp).background(Color.White, CircleShape))
@@ -263,7 +264,7 @@ fun Timeline(model: MusicModel, cinema: Boolean = false) {
 fun PlayButton(model: MusicModel, modifier: Modifier, cinema: Boolean = false) {
     val playing = model.playback.playing
     KeyButton(if (playing) "Pause" else "Play", { model.transport(Transport.TOGGLE) },
-        modifier, base = if (cinema) Frost else Blue, tint = if (cinema) Color.White else Ink) {
+        modifier, base = if (cinema) Frost else Accent, tint = if (cinema) Color.White else Color.White) {
         Symbol(if (playing) Glyph.PAUSE else Glyph.PLAY, if (cinema) 30.dp else 23.dp)
     }
 }

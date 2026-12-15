@@ -1,6 +1,7 @@
 package com.garulf.musicassistanttv
 
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -34,46 +35,56 @@ fun Browser(model: MusicModel) {
     val content = remember { FocusRequester() }
     val focusGrid = page == Page.LIBRARY && model.catalog.isNotEmpty()
     InitialFocus(if (focusGrid) content else start, page, model.section)
+    if (page == Page.QUEUE) {
+        QueuePage(model, start, content)
+        return
+    }
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.padding(horizontal = Edge).fillMaxWidth().height(65.dp).focusGroup(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Label(if (page == Page.LIBRARY) model.section.label else page.label, 26, Color.White, FontWeight.Bold)
-            Spacer(Modifier.width(20.dp))
-            when (page) {
-                Page.LIBRARY -> {
-                    if (model.section == Section.FAVORITES) {
-                        listOf(Section.TRACKS, Section.ALBUMS, Section.PLAYLISTS).forEach { filter ->
-                            Pill(filter.label, { model.filterFavorites(filter) },
-                                selected = model.favoriteSection == filter)
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    KeyButton(if (listMode) "Grid view" else "List view", { listMode = !listMode },
-                        Modifier.size(40.dp).focusRequester(start), base = Frost) {
-                        Symbol(if (listMode) Glyph.GRID else Glyph.LIST)
-                    }
+        Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = Edge).focusGroup(),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (page == Page.LIBRARY) {
+                Label("Library", 27, Color.White, FontWeight.Bold, spacing = -.7f)
+                Spacer(Modifier.width(28.dp))
+                Section.entries.forEach { section ->
+                    Pill(section.label, { model.navigate(Page.LIBRARY, section) }, selected = model.section == section)
                 }
-                Page.SEARCH -> SearchBox(model, start)
-                Page.QUEUE -> {
-                    Label(if (model.playback.total == 1) "1 track" else "${model.playback.total} tracks", 15, Muted)
-                    Spacer(Modifier.weight(1f))
-                    Pill("Back to player", model::openPlayer,
-                        Modifier.focusRequester(start), base = Frost, icon = Glyph.WAVE)
+                Spacer(Modifier.weight(1f))
+                KeyButton(if (listMode) "Grid view" else "List view", { listMode = !listMode },
+                    Modifier.size(40.dp).focusRequester(start), base = Frost) {
+                    Symbol(if (listMode) Glyph.GRID else Glyph.LIST)
                 }
-                Page.HOME -> Unit
+            } else {
+                Label("Search", 27, Color.White, FontWeight.Bold, spacing = -.7f)
+                Spacer(Modifier.width(28.dp))
+                SearchBox(model, start)
             }
+        }
+        if (page == Page.LIBRARY && model.section == Section.FAVORITES) {
+            Row(Modifier.padding(horizontal = Edge).focusGroup()) {
+                listOf(Section.TRACKS, Section.ALBUMS, Section.PLAYLISTS).forEach { filter ->
+                    Pill(filter.label, { model.filterFavorites(filter) }, selected = model.favoriteSection == filter)
+                }
+            }
+        }
+        if (page == Page.SEARCH && model.query.isBlank() && model.albums.isNotEmpty()) {
+            Label("Browse Albums", 19, weight = FontWeight.Bold,
+                modifier = Modifier.padding(start = Edge, top = 18.dp, bottom = 8.dp))
+            LazyVerticalGrid(columns = GridCells.Fixed(6),
+                contentPadding = PaddingValues(horizontal = Edge - 4.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(model.albums) { item -> ArtworkTile(item, { model.panel = Panel.Actions(item) }) }
+            }
+            return@Column
         }
         if (model.catalog.isEmpty()) {
             val message = when (page) {
-                Page.QUEUE -> "The queue is empty. Choose music from your library."
                 Page.SEARCH -> if (model.query.isBlank()) "Search for a track, album or playlist."
                     else "No matches. Try another title or artist."
                 else -> "Nothing in ${model.section.label.lowercase()} yet."
             }
             EmptyCatalog(model, message, Modifier.fillMaxSize())
-        } else if (page == Page.QUEUE || (page == Page.LIBRARY && listMode)) {
+        } else if (page == Page.LIBRARY && listMode) {
             key(page, model.section) { CatalogList(model, content) }
         } else {
             key(model.section, page, model.query) {
@@ -107,7 +118,8 @@ private fun SearchBox(model: MusicModel, start: FocusRequester) {
     OutlinedTextField(
         value = model.query,
         onValueChange = { model.query = it },
-        modifier = Modifier.width(470.dp).focusRequester(start),
+        modifier = Modifier.width(575.dp).focusRequester(start),
+        shape = RoundedCornerShape(24.dp),
         placeholder = { Label("Tracks, albums and playlists", 15, Muted) },
         leadingIcon = { Symbol(Glyph.SEARCH, 20.dp) },
         singleLine = true,
@@ -119,6 +131,39 @@ private fun SearchBox(model: MusicModel, start: FocusRequester) {
     )
     if (model.query.isNotBlank()) {
         Pill("Clear", { model.query = ""; start.requestFocus() })
+    }
+}
+
+@Composable
+private fun QueuePage(model: MusicModel, start: FocusRequester, content: FocusRequester) {
+    val song = model.playback.current
+    Row(Modifier.fillMaxSize().padding(start = Edge, bottom = 20.dp)) {
+        Column(Modifier.width(292.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Cover(song, Modifier.size(258.dp), 12.dp)
+            Spacer(Modifier.height(12.dp))
+            Label(song?.title ?: "Nothing playing", 21, weight = FontWeight.Bold, spacing = -.35f)
+            Label(song?.subtitle ?: model.player?.name.orEmpty(), 15, Muted)
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (song != null) {
+                    PlayButton(model, Modifier.size(48.dp))
+                    FavoriteButton(model, song)
+                    Pill("Back to player", model::openPlayer, Modifier.focusRequester(start), base = Frost, icon = Glyph.WAVE)
+                } else {
+                    Pill("Browse music", { model.navigate(Page.HOME) }, Modifier.focusRequester(start), base = Frost)
+                }
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Row(Modifier.padding(horizontal = Edge).height(45.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Label("Queue", 25, weight = FontWeight.Bold, spacing = -.6f)
+                Spacer(Modifier.width(14.dp))
+                Label(if (model.playback.total == 1) "1 track" else "${model.playback.total} tracks", 14, Muted)
+            }
+            if (model.catalog.isEmpty()) EmptyCatalog(model, "The queue is empty.", Modifier.fillMaxSize())
+            else CatalogList(model, content)
+        }
     }
 }
 
@@ -136,14 +181,16 @@ private fun CatalogList(model: MusicModel, content: FocusRequester) {
             KeyButton(label, {
                 if (queue) model.jump(index) else model.panel = Panel.Actions(item)
             }, Modifier.fillMaxWidth().height(58.dp),
-                base = if (playing) Blue.copy(.25f) else Color.White.copy(.045f), radius = 7.dp) {
+                base = if (playing) Accent.copy(.28f) else Color.White.copy(.055f), radius = 12.dp) {
                 Box(Modifier.width(50.dp), contentAlignment = Alignment.Center) {
                     if (playing) Symbol(Glyph.WAVE) else Label((index + 1).toString())
                 }
                 Cover(item, Modifier.size(43.dp))
                 Spacer(Modifier.width(16.dp))
-                Label(item.title, 16, weight = FontWeight.Bold, modifier = Modifier.weight(1.3f))
-                Label(item.subtitle, 14, LocalContentColor.current.copy(.75f), modifier = Modifier.weight(1f))
+                Column(Modifier.weight(1f).padding(end = 16.dp)) {
+                    Label(item.title, 15, weight = FontWeight.SemiBold)
+                    Label(item.subtitle, 13, LocalContentColor.current.copy(.75f))
+                }
                 if (item.favorite) {
                     Symbol(Glyph.HEART_FILLED, 15.dp)
                     Spacer(Modifier.width(15.dp))

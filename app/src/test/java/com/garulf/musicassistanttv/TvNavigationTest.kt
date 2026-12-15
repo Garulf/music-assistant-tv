@@ -24,7 +24,12 @@ class TvNavigationTest {
         awaitPreview()
         val pause = screen.onNodeWithContentDescription("Pause")
         screenshot("home")
-        screen.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionCenter) }
+        screen.onNodeWithText("After Hours").assertIsFocused()
+        screen.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionRight) }
+        screen.onNodeWithText("Coastal Drive").assertIsFocused()
+        screen.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
+        screen.onNode(isFocused()).assertHasClickAction()
+        screen.onNodeWithContentDescription("Now playing").performClick()
         screen.onNodeWithText("Now Playing").assertIsDisplayed()
         screenshot("player")
         pause.assertIsFocused()
@@ -41,7 +46,7 @@ class TvNavigationTest {
     @Test
     fun libraryOpensActionsAndQueueAndBackReturnsHome() {
         awaitPreview()
-        screen.onNodeWithContentDescription("Albums").performClick()
+        screen.onNodeWithContentDescription("Library").performClick()
         screen.onNodeWithText("Afterglow").assertIsDisplayed()
         screenshot("library")
         screen.onNodeWithText("Form").assertIsFocused()
@@ -52,7 +57,7 @@ class TvNavigationTest {
         screen.onNodeWithText("10 tracks").assertIsDisplayed()
         screenshot("queue")
         screen.runOnUiThread { screen.activity.onBackPressedDispatcher.onBackPressed() }
-        screen.onNodeWithText("Players").assertIsDisplayed()
+        screen.onNodeWithText("Your Playlists").assertIsDisplayed()
         screen.onNode(isFocused()).assertHasClickAction()
     }
 
@@ -61,8 +66,7 @@ class TvNavigationTest {
         awaitPreview()
         screen.onNodeWithContentDescription("Choose player").performClick()
         screen.onNodeWithContentDescription("Office").performClick()
-        screen.onNodeWithContentDescription("Play").assertIsDisplayed()
-        screen.onAllNodesWithText("Office").assertCountEquals(2)
+        screen.onNodeWithText("Office").assertIsDisplayed()
         screen.onNodeWithContentDescription("Search").performClick()
         screen.onNode(hasSetTextAction()).performTextInput("tide")
         screen.mainClock.advanceTimeBy(500)
@@ -102,18 +106,47 @@ class TvNavigationTest {
     }
 
     @Test
-    fun favoritesAndMiniPlayerStayInSyncAcrossLibraryViews() {
+    fun favoritesStayInSyncAcrossPlayerAndLibraryViews() {
         awaitPreview()
+        screen.onNodeWithContentDescription("Now playing").performClick()
         screen.onNodeWithContentDescription("Remove from favorites").performClick()
+        screen.onNodeWithContentDescription("Add to favorites").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Close player").performClick()
+        screen.onNodeWithContentDescription("Library").performClick()
         screen.onNodeWithContentDescription("Favorites").performClick()
         screen.onNodeWithContentDescription("List view").performClick()
         screen.onNodeWithContentDescription("Options for Beyond the Tide").assertDoesNotExist()
-        screen.onNodeWithContentDescription("Add to favorites").performClick()
-        screen.onNodeWithContentDescription("Options for Beyond the Tide").assertIsDisplayed()
-        screen.onNodeWithContentDescription("Pause").performClick()
         screen.onNodeWithContentDescription("Now playing").performClick()
+        screen.onNodeWithContentDescription("Add to favorites").performClick()
+        screen.onNodeWithContentDescription("Pause").performClick()
         screen.onNodeWithContentDescription("Play").assertIsFocused()
-        screen.onNodeWithContentDescription("Remove from favorites").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Close player").performClick()
+        screen.onNodeWithText("Beyond the Tide").assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsShowSpeakerSetupAndReleaseOptions() {
+        awaitPreview()
+        screen.onNodeWithContentDescription("Settings").performClick()
+        screen.onNodeWithContentDescription("Music Assistant server").assertIsFocused()
+        screen.onNodeWithContentDescription("This TV as a speaker").performClick()
+        screen.onNodeWithText("Connect Music Assistant to play", substring = true).assertIsDisplayed()
+        screen.onNode(hasContentDescription("Connect server") and isFocused()).performClick()
+        screen.onNodeWithContentDescription("Cancel").performClick()
+        screen.onNodeWithContentDescription("Settings").performClick()
+        screen.onNodeWithContentDescription("Software Updates").performClick()
+        screen.onNodeWithContentDescription("Check for Updates").assertIsFocused()
+        screen.onNodeWithText("Stable").assertIsDisplayed()
+        screen.onNodeWithText("Beta").assertIsDisplayed()
+    }
+
+    @Test
+    fun homeShelfOpensPlaylistAndPlaysItsTracks() {
+        awaitPreview()
+        screen.onNodeWithText("Coastal Drive").performClick()
+        screen.onNodeWithContentDescription("Play now").assertIsFocused().performClick()
+        screen.onNodeWithText("Open Road").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Queue item 3, Slow Drift").assertIsDisplayed()
     }
 
     @Test
@@ -129,13 +162,13 @@ class TvNavigationTest {
         screen.runOnUiThread { screen.activity.onBackPressedDispatcher.onBackPressed() }
         screen.onNodeWithText("Now Playing").assertIsDisplayed()
         screen.runOnUiThread { screen.activity.onBackPressedDispatcher.onBackPressed() }
-        screen.onNodeWithText("Players").assertIsDisplayed()
+        screen.onNodeWithText("Your Playlists").assertIsDisplayed()
     }
 
     @Test
     fun albumFavoritesHaveTheirOwnFilter() {
         awaitPreview()
-        screen.onNodeWithContentDescription("Albums").performClick()
+        screen.onNodeWithContentDescription("Library").performClick()
         screen.onNodeWithText("Form").performClick()
         screen.onNodeWithContentDescription("Add to favorites").performClick()
         screen.onNodeWithContentDescription("Favorites").performClick()

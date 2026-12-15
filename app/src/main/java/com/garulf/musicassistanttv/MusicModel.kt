@@ -1,6 +1,9 @@
 package com.garulf.musicassistanttv
 
 import android.app.Application
+import android.content.pm.ApplicationInfo
+import com.garulf.musicassistanttv.speaker.TvSpeaker
+import com.garulf.musicassistanttv.update.TvUpdater
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,16 +13,21 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 enum class Page(val label: String) {
-    HOME("Discover"), LIBRARY("Library"), SEARCH("Search"), QUEUE("Queue")
+    HOME("Home"), LIBRARY("Library"), SEARCH("Search"), QUEUE("Queue")
 }
 
 sealed interface Panel {
+    data object Settings : Panel
+    data object Updates : Panel
+    data object Speaker : Panel
     data object Server : Panel
     data object Outputs : Panel
     data class Actions(val item: MusicItem) : Panel
@@ -28,6 +36,7 @@ sealed interface Panel {
 private const val PAGE_SIZE = 48
 
 class MusicModel(app: Application) : AndroidViewModel(app) {
+    val updater = TvUpdater(app, viewModelScope)
     private val store = ConnectionStore(app)
     private var service: MusicService = PreviewLibrary()
     private var preferredId by mutableStateOf<String?>(null)
@@ -71,6 +80,10 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         private set
     var albums by mutableStateOf(emptyList<MusicItem>())
         private set
+    var playlists by mutableStateOf(emptyList<MusicItem>())
+        private set
+    var recommendations by mutableStateOf(emptyList<Shelf>())
+        private set
     var catalog by mutableStateOf(emptyList<MusicItem>())
         private set
     var loading by mutableStateOf(false)
@@ -85,6 +98,11 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
 
     init {
         restore()
+        viewModelScope.launch {
+            TvSpeaker.state.map { it.playerId to it.connected }.distinctUntilChanged().collect {
+                if (ready && !preview && !connecting) refresh()
+            }
+        }
     }
 
     fun restore() = changeServer {
@@ -106,6 +124,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
 
     fun forget() = changeServer {
         withContext(Dispatchers.IO) { store.clear() }
+        TvSpeaker.stop(getApplication())
         saved = false
         activate(PreviewLibrary(), null)
     }
@@ -134,6 +153,10 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) { store.save(Connection(connection.url, connection.token, id)) }
         }
         catalogJob?.cancel()
+        if (connection != null) {
+            if (save) TvSpeaker.stop(getApplication())
+            TvSpeaker.start(getApplication())
+        }
         service = client
         changedFavorites.clear()
         server = connection?.url.orEmpty()
@@ -143,9 +166,11 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         playback = Playback(id.orEmpty())
         favorites = emptyList()
         albums = emptyList()
+        playlists = emptyList()
+        recommendations = emptyList()
         query = ""
         ready = true
-        panel = if (save && devices.size > 1) Panel.Outputs else null
+        panel = if (save) Panel.Outputs else null
         navigate(Page.HOME)
         refresh(forceQueue = true)
     }
@@ -178,7 +203,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openPlayer() {
-        if (playback.current != null) fullPlayer = true else navigate(Page.LIBRARY, Section.ALBUMS)
+        if (playback.current != null) fullPlayer = true else notifyUser("Choose music to start playing.")
     }
 
     fun back() {
@@ -216,11 +241,15 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         hasMore = false
         val search = query.trim()
         val queueId = playback.queueId
+        if (tab == Page.HOME) {
+            loadHome()
+            return
+        }
         catalogJob = viewModelScope.launch {
             loading = true
             try {
                 val results = when (tab) {
-                    Page.HOME -> service.library(Section.ALBUMS, 0, 16)
+                    Page.HOME -> error("Home uses shelves")
                     Page.LIBRARY -> if (section == Section.FAVORITES) {
                         service.library(favoriteSection, offset, PAGE_SIZE, favoriteOnly = true)
                     } else service.library(section, offset, PAGE_SIZE)
@@ -228,12 +257,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
                     Page.QUEUE -> if (queueId.isEmpty()) emptyList()
                         else service.queue(queueId, offset, PAGE_SIZE)
                 }
-                if (tab == Page.HOME) {
-                    albums = results
-                    favorites = service.library(Section.FAVORITES, 0, 12)
-                } else {
-                    catalog = catalog + results.map(::applyFavorite)
-                }
+                catalog = catalog + results.map(::applyFavorite)
                 hasMore = when (tab) {
                     Page.QUEUE -> results.isNotEmpty() && catalog.size < playback.total
                     Page.LIBRARY -> results.size == PAGE_SIZE
@@ -248,7 +272,42 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun loadHome() {
+        val client = service
+        catalogJob = viewModelScope.launch {
+            loading = true
+            var error: String? = null
+            val shelves = listOf(Section.PLAYLISTS, Section.ALBUMS, Section.FAVORITES, null).map { section ->
+                launch {
+                    try {
+                        if (section == null) {
+                            recommendations = client.recommendations().map { shelf ->
+                                shelf.copy(items = shelf.items.map(::applyFavorite))
+                            }
+                        } else {
+                            val items = client.library(section, 0, 18).map(::applyFavorite)
+                            when (section) {
+                                Section.ALBUMS -> albums = items
+                                Section.PLAYLISTS -> playlists = items
+                                else -> favorites = items
+                            }
+                        }
+                    } catch (e: Exception) {
+                        val message = e.friendlyMessage()
+                        if (section != null) error = message
+                    }
+                }
+            }
+            shelves.forEach { it.join() }
+            loading = false
+            catalogError = error
+        }
+    }
+
     suspend fun monitor() {
+        val app = getApplication<Application>()
+        if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) updater.check(force = false)
+        if (ready && saved && !preview) TvSpeaker.start(app)
         while (true) {
             if (ready && !connecting) refresh()
             delay(if (preview) 1000 else 5000)
@@ -271,8 +330,15 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun readPlayer(forceQueue: Boolean) {
         val client = service
-        val devices = client.players()
+        val devices = client.players().toMutableList()
         if (client !== service) return
+        val speaker = TvSpeaker.state.value
+        val localId = speaker.playerId
+        if (!preview && speaker.connected && localId != null) {
+            val local = devices.find { it.id == localId } ?: Player(localId, speaker.name)
+            devices.remove(local)
+            devices.add(0, local)
+        }
         outputs = devices
         if (preferredId == null) preferredId = devices.firstOrNull()?.id
         val selected = player
@@ -338,6 +404,8 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
                 changedFavorites[item.uri] = favorite
                 playback = playback.copy(current = playback.current?.let(::applyFavorite))
                 albums = albums.map(::applyFavorite)
+                playlists = playlists.map(::applyFavorite)
+                recommendations = recommendations.map { it.copy(items = it.items.map(::applyFavorite)) }
                 if (item.kind == "track") {
                     favorites = favorites.filter { it.uri != item.uri }
                     if (favorite) favorites = listOf(applyFavorite(item)) + favorites
