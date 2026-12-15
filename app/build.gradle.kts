@@ -14,7 +14,14 @@ android {
         targetSdk = 35
         versionName = "0.1.0" // x-release-please-version
         val (major, minor, patch) = versionName!!.split(".").map(String::toInt)
-        versionCode = major * 1000000 + minor * 1000 + patch
+        require(major in 0..209 && minor in 0..99 && patch in 0..99)
+        val stable = if (versionName == "0.1.0") 1_000 else (major * 10_000 + minor * 100 + patch) * 1_000
+        val preview = providers.gradleProperty("previewNumber").orNull?.toInt()
+        versionCode = if (preview == null) stable else {
+            require(preview in 1..999)
+            versionNameSuffix = "-rc.$preview"
+            stable - 1_000 + preview
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

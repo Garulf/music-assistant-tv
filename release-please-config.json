@@ -1,5 +1,8 @@
 {
   "release-type": "simple",
+  "draft": true,
+  "force-tag-creation": true,
+  "pull-request-title-pattern": "chore(release): ${version}",
   "include-component-in-tag": false,
   "packages": {
     ".": {

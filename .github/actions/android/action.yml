@@ -1,0 +1,12 @@
+name: Android build
+description: Install the toolchain for the TV app
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: "21"
+    - uses: gradle/actions/setup-gradle@v6
+    - run: sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
+      shell: bash

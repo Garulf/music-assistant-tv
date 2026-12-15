@@ -3,13 +3,126 @@ name: Release
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version to retry while the release is a draft, e.g. 0.2.0
+        required: true
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+
+concurrency: release
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
+  release-please:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    outputs:
+      ref: ${{ steps.select.outputs.ref }}
+      version: ${{ steps.select.outputs.version }}
     steps:
-      - uses: googleapis/release-please-action@v5
+      - id: release
+        if: github.event_name == 'push'
+        uses: googleapis/release-please-action@v5
+      - id: select
+        name: Select the stable tag or the release PR commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || steps.release.outputs.version }}
+          STABLE: ${{ steps.release.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch' }}
+          OPENED: ${{ steps.release.outputs.prs_created }}
+          RELEASE_BRANCH: release-please--branches--main--components--music-assistant-tv
+        run: |
+          if [[ "$STABLE" == true ]]; then
+            [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft | jq -e '.isDraft'
+            echo "ref=refs/tags/v$VERSION" >>"$GITHUB_OUTPUT"
+            echo "version=$VERSION" >>"$GITHUB_OUTPUT"
+          else
+            # GITHUB_TOKEN does not trigger pull_request CI on its own release PR.
+            if [[ "$OPENED" == true ]]; then
+              gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$RELEASE_BRANCH"
+            fi
+            sha="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --base main --head "$RELEASE_BRANCH" \
+              --json isCrossRepository,headRefOid --jq 'map(select(.isCrossRepository == false))[0].headRefOid // empty')"
+            echo "ref=$sha" >>"$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: release-please
+    if: needs.release-please.outputs.ref != ''
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+      sha: ${{ steps.build.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.version && needs.release-please.outputs.ref || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/android
+      - name: Test and assemble the unsigned APK
+        id: build
+        env:
+          STABLE: ${{ needs.release-please.outputs.version }}
+          REF: ${{ needs.release-please.outputs.ref }}
+        run: |
+          version="$(git show "$REF:.release-please-manifest.json" | jq -er '.["."]')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          args=()
+          if [[ -z "$STABLE" ]]; then
+            # Preview only the main commit plus the version proposed by release-please.
+            git diff --quiet HEAD "$REF" -- . ':(exclude)CHANGELOG.md' ':(exclude).release-please-manifest.json' ':(exclude)app/build.gradle.kts'
+            sed -i -E '/x-release-please-version/s/"[0-9.]+"/"'"$version"'"/' app/build.gradle.kts
+            git show "$REF:app/build.gradle.kts" | cmp - app/build.gradle.kts
+            last="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD)"
+            number="$(git rev-list --count "$last..$REF")"
+            args+=("-PpreviewNumber=$number")
+            version="$version-rc.$number"
+          else
+            [[ "$STABLE" == "$version" ]]
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse "$REF")" >>"$GITHUB_OUTPUT"
+          ./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease "${args[@]}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-${{ steps.build.outputs.version }}
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: unsigned-${{ needs.build.outputs.version }}
+          path: ${{ runner.temp }}/unsigned
+      - run: sdkmanager "build-tools;36.0.0"
+      - name: Sign with the original TV release key
+        env:
+          TV_SIGNING_KEYSTORE: ${{ secrets.TV_SIGNING_KEYSTORE }}
+          TV_SIGNING_PASSWORD: ${{ secrets.TV_SIGNING_PASSWORD }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: scripts/sign.sh "$VERSION" "$RUNNER_TEMP/unsigned/app-release-unsigned.apk"
+      - name: Verify assets and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          COMMIT: ${{ needs.build.outputs.sha }}
+        run: scripts/publish.sh "$VERSION" "$COMMIT"
