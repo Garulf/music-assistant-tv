@@ -1,0 +1,10 @@
+{
+  "release-type": "simple",
+  "include-component-in-tag": false,
+  "packages": {
+    ".": {
+      "package-name": "music-assistant-tv",
+      "extra-files": ["app/build.gradle.kts"]
+    }
+  }
+}
