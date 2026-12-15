@@ -12,7 +12,7 @@ android {
         applicationId = "com.garulf.musicassistanttv"
         minSdk = 26
         targetSdk = 35
-        versionName = "0.1.0" // x-release-please-version
+        versionName = "0.2.0" // x-release-please-version
         val (major, minor, patch) = versionName!!.split(".").map(String::toInt)
         require(major in 0..209 && minor in 0..99 && patch in 0..99)
         val stable = if (versionName == "0.1.0") 1_000 else (major * 10_000 + minor * 100 + patch) * 1_000
