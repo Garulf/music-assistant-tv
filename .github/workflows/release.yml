@@ -113,7 +113,6 @@ jobs:
         with:
           name: unsigned-${{ needs.build.outputs.version }}
           path: ${{ runner.temp }}/unsigned
-      - run: sdkmanager "build-tools;36.0.0"
       - name: Sign with the original TV release key
         env:
           TV_SIGNING_KEYSTORE: ${{ secrets.TV_SIGNING_KEYSTORE }}
