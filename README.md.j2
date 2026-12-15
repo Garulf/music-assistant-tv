@@ -24,17 +24,21 @@ Open **Music Assistant** from the apps screen on Android TV 8.0 or newer. Overwa
 {% block usage %}
 ## Connect a server
 
-The first launch opens a silent preview with sample albums and two simulated players. Select **Connect server** in the footer or the settings icon at the top right.
+The first launch opens a silent preview with sample albums and two simulated players. Select **Connect server** on Discover or open **Settings** in the sidebar.
 
 1. Open your Music Assistant web interface and create a long-lived access token under **Settings > Profile**.
 2. Enter your server's HTTPS address and the token. Use your TV's remote keyboard to paste the token. The address must have a certificate trusted by the TV. A bare hostname uses HTTPS on port 443.
 3. Select **Connect** and choose a player. To listen on the TV itself, first set it up as a player in Music Assistant.
 
-The app checks the connection before saving it. Android Keystore protects the token. **Server settings > Forget server** removes the saved credentials and reopens the preview.
+The app checks the connection before saving it. Android Keystore protects the token. **Settings > Forget server** removes the saved credentials and reopens the preview.
 
 The client uses the Music Assistant API described at <https://www.music-assistant.io/api/>. It needs the server API and artwork paths reachable over HTTPS.
 
 ## Remote controls
+
+Select the active room on **Discover** or the song in the bottom player bar to open **Now Playing**. The cover expands and playback controls fade after eight seconds of playback. Press a direction on the remote to bring the controls back.
+
+Use the heart on a track, album or playlist to change its favorite status in Music Assistant. The **Favorites** sidebar entry has a separate filter for each type. Your Music Assistant account needs library write access for this action.
 
 | Control | Action |
 | --- | --- |
@@ -42,7 +46,7 @@ The client uses the Music Assistant API described at <https://www.music-assistan
 | Left or right on the progress bar | Seek ten seconds. |
 | Play, pause, previous and next | Control the selected player while the app is open. |
 | Minus and plus beside the speaker | Adjust the selected player's volume. |
-| Back | Close a dialog, return to Home, then return to the launcher. |
+| Back | Close a dialog or leave Now Playing. From Discover, return to the launcher. |
 
 Playback continues when you leave the app. The remote does not register a local Android playback session.
 
