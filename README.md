@@ -3,54 +3,68 @@
 
 # Music Assistant TV
 
-Browse your Music Assistant library with an Android TV remote. Choose a room, play an album, add tracks to the queue or search for a playlist. Audio stays on the Music Assistant player you select.
+Play your Music Assistant library on an Android TV, or use the remote to control another room. Home combines your playlists, albums and favorite tracks with recommendations from your server.
 
 ## Install
 
-Build with JDK 21, Android SDK Platform 37.1 and Build Tools 36.0.0.
+Download the signed APK from <https://github.com/Garulf/music-assistant-tv/releases/latest>. Install it on Android TV 8.0 or later. To install from a computer with Android platform tools and an authorized TV connection, run the following in the download directory.
 
 ```sh
-./gradlew :app:assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+sha256sum -c SHA256SUMS
+adb -s "$ANDROID_SERIAL" install -r Music-Assistant-TV-v*.apk
 ```
 
-Open **Music Assistant** from the apps screen on Android TV 8.0 or newer. Overwatch (<https://github.com/Garulf/overwatch>) picks up the same launcher activity and shows the wide Music Assistant banner. You can pin the tile in Overwatch.
+Use a directory containing just one release. Open **Music Assistant** in the TV apps list. Overwatch (<https://github.com/Garulf/overwatch>) discovers the app automatically.
 
-## Connect a server
+A debug build uses a different signing key. Uninstalling it clears the saved server connection. Signed releases update in place.
 
-The first launch opens a silent preview with sample albums and two simulated players. Select **Connect server** on Discover or open **Settings** in the sidebar.
+## Connect your library
 
-1. Open your Music Assistant web interface and create a long-lived access token under **Settings > Profile**.
-2. Enter your server's HTTPS address and the token. Use your TV's remote keyboard to paste the token. The address must have a certificate trusted by the TV. A bare hostname uses HTTPS on port 443.
-3. Select **Connect** and choose a player. To listen on the TV itself, first set it up as a player in Music Assistant.
+The first launch shows a silent preview with sample artwork. Select **Connect server** in the upper left, or open **Settings > Music Assistant server**.
 
-The app checks the connection before saving it. Android Keystore protects the token. **Settings > Forget server** removes the saved credentials and reopens the preview.
+1. Create a long-lived access token in Music Assistant under **Settings > Profile**.
+2. Enter the HTTPS server address and token. The TV must trust the certificate. A bare hostname uses HTTPS on port 443.
+3. Choose an output from the player menu. Use **This TV as a speaker** to check its connection or change its name.
 
-The client uses the Music Assistant API described at <https://www.music-assistant.io/api/>. It needs the server API and artwork paths reachable over HTTPS.
+The app checks the connection before saving it. Android Keystore protects the token. **Forget server** removes the saved connection, stops the speaker and returns to the preview.
 
-## Remote controls
+## Play through this TV
 
-Select the active room on **Discover** or the song in the bottom player bar to open **Now Playing**. The cover expands and playback controls fade after eight seconds of playback. Press a direction on the remote to bring the controls back.
+Connecting to a server starts a Sendspin speaker with its own name for this Android user. Audio continues when you leave the app. Android media controls can pause, resume and skip tracks. **Settings > This TV as a speaker** lets you rename the speaker or switch it off.
 
-The row of covers along the bottom stays visible during playback. Press **Down** from the playback controls to focus the current track. Browse with **Left** and **Right**, then press **OK** to play a selection or **Up** to return to playback controls. The **Queue** button opens the full list.
+The default connection uses the authenticated `/sendspin` WebSocket on your Music Assistant HTTPS server. A reverse proxy must forward secure WebSocket upgrades on that path. For a separate secure Sendspin endpoint, select **Advanced** and enter its `wss://` address. The app never sends your access token to that endpoint.
 
-Use the heart on a track, album or playlist to change its favorite status in Music Assistant. The **Favorites** sidebar entry has a separate filter for each type. Your Music Assistant account needs library write access for this action.
+On first connection the app asks Music Assistant to make this TV visible to other controllers. If your account cannot change player settings, open **Settings > Players** in Music Assistant while the speaker is connected and unhide the TV. Each TV needs its own connection. For Sendspin details see <https://www.music-assistant.io/player-support/sendspin/>.
+
+## Use the remote
 
 | Control | Action |
 | --- | --- |
-| D-pad and OK | Move focus and select. Open an album, playlist or track to play now or add it to the queue. |
+| D-pad and OK | Browse artwork, then play, queue or favorite a selection. |
+| Library | Switch between albums, playlists, tracks and favorites in grid or list view. |
+| Now Playing | See album art, playback controls and the queue. Controls fade after eight seconds of playback. |
+| Down from Play or Pause | Focus the current cover in the queue. Move left or right, press OK to jump, or press Up to return. |
 | Left or right on the progress bar | Seek ten seconds. |
-| Play, pause, previous and next | Control the selected player while the app is open. |
-| Minus and plus beside the speaker | Adjust the selected player's volume. |
-| Back | Close a dialog or leave Now Playing. From Discover, return to the launcher. |
+| Player menu | Choose this TV or another available Music Assistant player. |
+| Back | Close the current view. From Home, return to the launcher. |
 
-Playback continues when you leave the app. The remote does not register a local Android playback session.
+## Software updates
+
+Signed builds check for new versions on opening the app, at most once every six hours after a successful check. A dot on Settings indicates an available update. Choose **Settings > Software Updates** to check manually, read the notes and download a release. Stable is the default. Beta includes signed previews when one is newer.
+
+Before installation the app checks the SHA-256 digest, package, version and signing certificate. Android TV may ask you to allow installation from Music Assistant. After allowing it, return to **Software Updates**, select **Install update** and confirm in Android. Changing from Beta to Stable waits for the next newer stable version.
 
 ## Development
 
+Use JDK 21, Android SDK Platform 37.1 and Build Tools 36.0.0.
+
 ```sh
 pre-commit install --hook-type pre-commit --hook-type pre-push
-./gradlew :app:testDebugUnitTest
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
-The tests use a mock HTTP server and a simulated TV. They do not need access to a music library. Edit `README.md.j2` and run `readwright render` to update this file.
+The Android build fetches a pinned source archive from <https://github.com/music-assistant/mobile-app> and checks its SHA-256 digest before compiling the Android and shared code in `sendspin-kmp`. The module includes the upstream Apache 2.0 license. Tests use a simulated TV and mock server. Edit `README.md.j2` and run `readwright render` to change this file.
+
+CI checks the project hooks, release scripts, Android tests, APK and lint. Release Please manages the version and changelog through a pull request. The Release workflow publishes a signed preview from main and the proposed version. Merging the version PR creates a stable draft. The workflow verifies both uploads before publishing it.
+
+Only the publishing job uses the main-only `release` environment. It needs the original base64 PKCS12 keystore in `TV_SIGNING_KEYSTORE` and its password in `TV_SIGNING_PASSWORD`. If packaging fails after the draft is created, rerun Release from main with the stable version number.
