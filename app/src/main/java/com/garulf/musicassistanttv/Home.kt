@@ -1,12 +1,15 @@
 package com.garulf.musicassistanttv
 
+import android.graphics.Bitmap
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -14,89 +17,113 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import coil3.BitmapImage
+import coil3.compose.AsyncImagePainter
+import coil3.compose.rememberAsyncImagePainter
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
 import kotlinx.coroutines.delay
 
 @Composable
-fun Home(model: MusicModel) {
-    val start = remember { FocusRequester() }
-    val current = model.playback.current
-    InitialFocus(start, current != null, model.player?.id)
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = Edge),
-            verticalAlignment = Alignment.CenterVertically,
+fun NowPlaying(model: MusicModel, item: MusicItem) {
+    val play = remember { FocusRequester() }
+    InitialFocus(play)
+    var showControls by remember { mutableStateOf(true) }
+    var interaction by remember { mutableIntStateOf(0) }
+    val playing = model.playback.playing
+    LaunchedEffect(interaction, item.uri, playing, model.panel) {
+        showControls = true
+        if (playing && model.panel == null) {
+            delay(8000)
+            showControls = false
+        }
+    }
+    val opacity by animateFloatAsState(if (showControls) 1f else 0f, tween(280))
+    val artwork by animateDpAsState(if (showControls) 288.dp else 349.dp, tween(400))
+    val top by animateDpAsState(if (showControls) 31.dp else 51.dp, tween(400))
+    Box(
+        Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            interaction++
+            if (showControls || event.key == Key.Back) return@onPreviewKeyEvent false
+            showControls = true
+            play.requestFocus()
+            event.key != Key.DirectionCenter && event.key != Key.Enter
+        },
+    ) {
+        AmbientArt(item.image)
+        Column(
+            Modifier.align(Alignment.TopCenter).padding(top = top).widthIn(max = 715.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Cover(current, Modifier.size(198.dp).shadow(14.dp))
-            Spacer(Modifier.width(29.dp))
-            Column(Modifier.weight(1f).height(198.dp), verticalArrangement = Arrangement.Center) {
-                if (current == null) {
-                    Label(if (model.player == null) "Choose a player" else "Ready to play",
-                        33, Color.White, FontWeight.Bold)
-                    Label(model.playbackError ?: "Pick an album, playlist or track to start listening.",
-                        14, Soft, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
-                    if (model.player == null) {
-                        Pill("Players", { model.panel = Panel.Outputs },
-                            Modifier.focusRequester(start), base = Frost, icon = Glyph.SPEAKER)
-                    } else {
-                        Pill("Browse library", { model.navigate(Page.LIBRARY) },
-                            Modifier.focusRequester(start), base = Frost, icon = Glyph.LIBRARY)
-                    }
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Symbol(Glyph.WAVE, 14.dp, Sky)
-                        Spacer(Modifier.width(6.dp))
-                        Label(if (model.playback.playing) "NOW PLAYING" else "PAUSED", 11,
-                            Sky, FontWeight.Bold, spacing = 1.45f)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    val titleSize = when {
-                        current.title.length > 26 -> 23
-                        current.title.length > 18 -> 30
-                        else -> 38
-                    }
-                    Label(current.title, titleSize, Color.White, FontWeight.ExtraBold, spacing = -.9f)
-                    Label(current.subtitle, 18, Soft, FontWeight.Medium, Modifier.padding(top = 2.dp))
-                    Spacer(Modifier.height(11.dp))
-                    Timeline(model)
-                    Spacer(Modifier.height(10.dp))
-                    TransportBar(model, start)
-                }
-            }
-            Spacer(Modifier.width(38.dp))
-            Box(Modifier.height(183.dp).width(1.dp).background(Color.White.copy(.11f)))
-            Spacer(Modifier.width(24.dp))
-            Upcoming(model)
+            Cover(item, Modifier.size(artwork).shadow(26.dp, RoundedCornerShape(12.dp)), 12.dp)
+            Spacer(Modifier.height(15.dp))
+            Label(item.title, 27, Color.White, FontWeight.Bold, spacing = -.55f)
+            Label(listOf(item.subtitle, item.album).filter { it.isNotBlank() }.distinct().joinToString("  ·  "),
+                17, Color.White.copy(.8f), modifier = Modifier.padding(top = 3.dp))
         }
         Row(
-            Modifier.fillMaxWidth().padding(start = Edge, end = Edge - 7.dp).height(39.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 34.dp, vertical = 25.dp)
+                .graphicsLayer { alpha = opacity },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Label("Albums", 20, Color.White, FontWeight.Bold)
+            KeyButton("Close player", model::back, Modifier.size(41.dp), base = Frost) {
+                Symbol(Glyph.DOWN, 19.dp)
+            }
+            Spacer(Modifier.width(9.dp))
+            Label("Now Playing", 15, Color.White, FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
-            KeyButton("View all albums", { model.navigate(Page.LIBRARY, Section.ALBUMS) },
-                Modifier.height(34.dp), tint = Sky) {
-                Label("View all", 13, weight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
-                Symbol(Glyph.RIGHT, 15.dp)
-                Spacer(Modifier.width(6.dp))
-            }
+            PlayerSelector(model)
         }
-        if (model.albums.isEmpty()) {
-            EmptyCatalog(model, "Your albums will appear here.", Modifier.height(181.dp))
-        } else {
-            LazyRow(
-                Modifier.fillMaxWidth().height(181.dp).focusGroup(),
-                contentPadding = PaddingValues(horizontal = Edge - 4.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(model.albums) { item ->
-                    ArtworkTile(item, { model.panel = Panel.Actions(item) }, Modifier.width(129.dp))
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 53.dp, vertical = 30.dp)
+                .graphicsLayer { alpha = opacity },
+        ) {
+            Timeline(model, cinema = true)
+            Spacer(Modifier.height(13.dp))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+                    FavoriteButton(model, item)
+                    Spacer(Modifier.width(11.dp))
+                    KeyButton(if (model.playback.shuffled) "Turn shuffle off" else "Turn shuffle on",
+                        model::shuffle, Modifier.size(43.dp), selected = model.playback.shuffled) {
+                        Symbol(Glyph.SHUFFLE, 23.dp)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(23.dp)) {
+                    KeyButton("Previous track", { model.transport(Transport.PREVIOUS) }, Modifier.size(51.dp)) {
+                        Symbol(Glyph.PREVIOUS, 29.dp)
+                    }
+                    PlayButton(model, Modifier.size(61.dp).focusRequester(play), cinema = true)
+                    KeyButton("Next track", { model.transport(Transport.NEXT) }, Modifier.size(51.dp)) {
+                        Symbol(Glyph.NEXT, 29.dp)
+                    }
+                }
+                Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                    model.player?.volume?.let { level ->
+                        KeyButton("Volume down", { model.transport(Transport.VOLUME_DOWN) }, Modifier.size(39.dp)) {
+                            Symbol(Glyph.MINUS, 17.dp)
+                        }
+                        Symbol(Glyph.VOLUME, 20.dp, Soft)
+                        Label(" $level", 14, Soft)
+                        KeyButton("Volume up", { model.transport(Transport.VOLUME_UP) }, Modifier.size(39.dp)) {
+                            Symbol(Glyph.PLUS, 17.dp)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    Pill("Queue", { model.navigate(Page.QUEUE) }, base = Frost, icon = Glyph.QUEUE)
                 }
             }
         }
@@ -104,7 +131,65 @@ fun Home(model: MusicModel) {
 }
 
 @Composable
-private fun Timeline(model: MusicModel) {
+private fun AmbientArt(art: String?) {
+    val index = art?.substringAfter("cover:", "")?.toIntOrNull()
+    val bitmap = when {
+        index != null -> LocalRecords.current?.asAndroidBitmap()
+        art != null -> {
+            val context = LocalContext.current
+            val request = remember(art, context) {
+                ImageRequest.Builder(context).data(art).size(128).allowHardware(false).build()
+            }
+            val state by rememberAsyncImagePainter(request).state.collectAsState()
+            ((state as? AsyncImagePainter.State.Success)?.result?.image as? BitmapImage)?.bitmap
+        }
+        else -> null
+    }
+    val tones = remember(bitmap, index) { bitmap?.let { recordColors(it, index) } }
+    Canvas(Modifier.fillMaxSize()) {
+        drawRect(Color(0xff13151e))
+        if (tones != null) {
+            val (w, h) = size
+            fun glow(color: Color, x: Float, y: Float, radius: Float) {
+                drawRect(Brush.radialGradient(
+                    listOf(color, color.copy(alpha = 0f)), Offset(x * w, y * h), w * radius,
+                ))
+            }
+            glow(tones[0], .12f, .12f, .83f)
+            glow(tones[1], .87f, .08f, .72f)
+            glow(tones[2], .1f, .9f, .59f)
+            glow(tones[3], .84f, 1.1f, .71f)
+            drawRect(Brush.verticalGradient(listOf(Color.Black.copy(.26f), Color.Black.copy(.62f))))
+        }
+    }
+}
+
+private fun recordColors(bitmap: Bitmap, index: Int?): List<Color> {
+    val cells = if (index == null) 1 else 3
+    val width = bitmap.width / cells
+    val height = bitmap.height / cells
+    val left = ((index ?: 0) % 3) * width
+    val top = ((index ?: 0) / 3) * height
+    fun swatch(x: Float, y: Float): Color {
+        var red = 0
+        var green = 0
+        var blue = 0
+        for (dx in -2..2) for (dy in -2..2) {
+            val pixel = bitmap.getPixel(
+                left + ((x + dx * .05f) * width).toInt(),
+                top + ((y + dy * .05f) * height).toInt(),
+            )
+            red += android.graphics.Color.red(pixel)
+            green += android.graphics.Color.green(pixel)
+            blue += android.graphics.Color.blue(pixel)
+        }
+        return Color(red / 25, green / 25, blue / 25)
+    }
+    return listOf(swatch(.45f, .29f), swatch(.84f, .16f), swatch(.21f, .73f), swatch(.67f, .82f))
+}
+
+@Composable
+fun Timeline(model: MusicModel, cinema: Boolean = false) {
     val state = model.playback
     val duration = state.current?.duration ?: 0
     var elapsed by remember(state) { mutableIntStateOf(state.elapsed) }
@@ -129,13 +214,13 @@ private fun Timeline(model: MusicModel) {
         .semantics { contentDescription = "Seek ten seconds with left or right" }
         .focusable()
     Row(Modifier.height(24.dp).fillMaxWidth().then(input), verticalAlignment = Alignment.CenterVertically) {
-        Label(timeLabel(elapsed), 12, if (focused) Sky else Soft, modifier = Modifier.testTag("elapsed"))
+        Label(timeLabel(elapsed), if (cinema) 14 else 12, if (focused) Color.White else Soft, modifier = Modifier.testTag("elapsed"))
         val ratio = (elapsed.toFloat() / duration.coerceAtLeast(1)).coerceIn(0f, 1f)
         Box(Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
             Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(.20f), CircleShape))
             if (duration > 0) {
                 Box(Modifier.fillMaxWidth(ratio).height(if (focused) 6.dp else 4.dp)
-                    .background(if (focused) Color.White else Blue, CircleShape))
+                    .background(if (focused || cinema) Color.White else Blue, CircleShape))
                 if (focused) {
                     Box(Modifier.fillMaxWidth(ratio), contentAlignment = Alignment.CenterEnd) {
                         Box(Modifier.size(11.dp).background(Color.White, CircleShape))
@@ -143,72 +228,16 @@ private fun Timeline(model: MusicModel) {
                 }
             }
         }
-        Label(if (duration > 0) timeLabel(duration) else "LIVE", 12, Muted)
+        Label(if (duration == 0) "LIVE" else if (cinema) "−" + timeLabel((duration - elapsed).coerceAtLeast(0)) else timeLabel(duration),
+            if (cinema) 14 else 12, if (cinema) Soft else Muted)
     }
 }
 
 @Composable
-private fun TransportBar(model: MusicModel, start: FocusRequester) {
-    val state = model.playback
-    Row(
-        Modifier.fillMaxWidth().height(52.dp).focusGroup(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        KeyButton("Previous track", { model.transport(Transport.PREVIOUS) }, Modifier.size(43.dp)) {
-            Symbol(Glyph.PREVIOUS, 22.dp)
-        }
-        KeyButton(if (state.playing) "Pause" else "Play", { model.transport(Transport.TOGGLE) },
-            Modifier.size(51.dp).focusRequester(start), base = Blue, tint = Ink) {
-            Symbol(if (state.playing) Glyph.PAUSE else Glyph.PLAY, 24.dp)
-        }
-        KeyButton("Next track", { model.transport(Transport.NEXT) }, Modifier.size(43.dp)) {
-            Symbol(Glyph.NEXT, 22.dp)
-        }
-        KeyButton(if (state.shuffled) "Turn shuffle off" else "Turn shuffle on",
-            model::shuffle, Modifier.size(42.dp), base = if (state.shuffled) Sky else Color.Transparent,
-            tint = if (state.shuffled) Ink else Soft) {
-            Symbol(Glyph.SHUFFLE, 19.dp)
-        }
-        Spacer(Modifier.weight(1f))
-        model.player?.volume?.let { level ->
-            KeyButton("Volume down", { model.transport(Transport.VOLUME_DOWN) }, Modifier.size(36.dp)) {
-                Symbol(Glyph.MINUS, 15.dp)
-            }
-            Symbol(Glyph.VOLUME, 18.dp, Soft)
-            Label(level.toString(), 13, Soft)
-            KeyButton("Volume up", { model.transport(Transport.VOLUME_UP) }, Modifier.size(36.dp)) {
-                Symbol(Glyph.PLUS, 15.dp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Upcoming(model: MusicModel) {
-    Column(Modifier.width(223.dp).height(198.dp).focusGroup()) {
-        KeyButton("Open queue", { model.navigate(Page.QUEUE) }, Modifier.height(32.dp), tint = Muted) {
-            Label("UP NEXT", 11, weight = FontWeight.Bold, spacing = 1.4f,
-                modifier = Modifier.padding(start = 5.dp))
-            Symbol(Glyph.RIGHT, 14.dp)
-            Spacer(Modifier.width(6.dp))
-        }
-        if (model.upcoming.isEmpty()) {
-            Label("No more tracks queued", 13, Muted, modifier = Modifier.padding(8.dp))
-        }
-        model.upcoming.forEachIndexed { index, item ->
-            val position = model.playback.index + 1 + index
-            KeyButton("Play ${item.title}", { model.jump(position) }, Modifier.fillMaxWidth().height(54.dp),
-                radius = 6.dp) {
-                Spacer(Modifier.width(5.dp))
-                Cover(item, Modifier.size(39.dp))
-                Spacer(Modifier.width(11.dp))
-                Column(Modifier.weight(1f)) {
-                    Label(item.title, 14, weight = FontWeight.Bold)
-                    Label(item.subtitle, 12, color = androidx.compose.material3.LocalContentColor.current.copy(.72f))
-                }
-                Spacer(Modifier.width(6.dp))
-            }
-        }
+fun PlayButton(model: MusicModel, modifier: Modifier, cinema: Boolean = false) {
+    val playing = model.playback.playing
+    KeyButton(if (playing) "Pause" else "Play", { model.transport(Transport.TOGGLE) },
+        modifier, base = if (cinema) Frost else Blue, tint = if (cinema) Color.White else Ink) {
+        Symbol(if (playing) Glyph.PAUSE else Glyph.PLAY, if (cinema) 30.dp else 23.dp)
     }
 }

@@ -46,7 +46,7 @@ fun Panels(model: MusicModel) {
         Column(
             Modifier.imePadding().padding(vertical = 22.dp)
                 .width(if (server) 500.dp else 385.dp)
-                .background(Color(0xff152534), RoundedCornerShape(14.dp))
+                .background(Color(0xff20252b), RoundedCornerShape(14.dp))
                 .verticalScroll(rememberScrollState()).padding(25.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -72,13 +72,17 @@ private fun Actions(model: MusicModel, item: MusicItem, start: FocusRequester) {
         }
     }
     if (model.player == null) {
-        Pill("Choose player", { model.panel = Panel.Outputs }, Modifier.focusRequester(start), base = Frost)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Pill("Choose player", { model.panel = Panel.Outputs }, Modifier.focusRequester(start), base = Frost)
+            FavoriteButton(model, item)
+        }
     } else {
         Label("On ${model.player?.name}", 13, Muted)
-        Row {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Pill("Play now", { model.play(item, false) }, Modifier.focusRequester(start),
                 base = Frost, icon = Glyph.PLAY)
             Pill("Add to queue", { model.play(item, true) }, base = Frost, icon = Glyph.PLUS)
+            FavoriteButton(model, item)
         }
     }
 }

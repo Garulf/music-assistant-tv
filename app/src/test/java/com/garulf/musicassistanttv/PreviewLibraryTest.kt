@@ -3,9 +3,40 @@ package com.garulf.musicassistanttv
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PreviewLibraryTest {
+    @Test
+    fun favoriteChangesFollowTheTrackAcrossLibrarySearchAndPlayback() = runBlocking {
+        val service = PreviewLibrary()
+        val player = service.players().first()
+        val track = service.library(Section.FAVORITES, 0, 1).single()
+        assertTrue(track.favorite)
+        service.setFavorite(track, false)
+        assertFalse(service.library(Section.FAVORITES, 0, 20).any { it.uri == track.uri })
+        assertFalse(service.search(track.title).single().favorite)
+        assertFalse(service.queue(player.id, 0, 1).single().favorite)
+        assertFalse(checkNotNull(service.playback(player).current).favorite)
+        service.setFavorite(track, true)
+        assertEquals(track, service.library(Section.FAVORITES, 0, 1).single())
+        assertEquals(track, service.playback(player).current)
+    }
+
+    @Test
+    fun albumsAndPlaylistsKeepTheirOwnFavoriteFlagsOutsideTheTracksFilter() = runBlocking {
+        val service = PreviewLibrary()
+        val tracks = service.library(Section.FAVORITES, 0, 20)
+        for (section in listOf(Section.ALBUMS, Section.PLAYLISTS)) {
+            val item = service.library(section, 0, 1).single()
+            service.setFavorite(item, true)
+            assertTrue(service.library(section, 0, 1).single().favorite)
+            service.setFavorite(item, false)
+            assertFalse(service.library(section, 0, 1).single().favorite)
+        }
+        assertEquals(tracks, service.library(Section.FAVORITES, 0, 20))
+    }
+
     @Test
     fun playbackAdvancesWhilePlayingAndOnlyOnSelectedOutput() = runBlocking {
         var time = 0L

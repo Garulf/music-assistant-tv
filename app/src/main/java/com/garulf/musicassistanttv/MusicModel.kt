@@ -16,7 +16,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 enum class Page(val label: String) {
-    HOME("Home"), LIBRARY("Library"), SEARCH("Search"), QUEUE("Queue")
+    HOME("Discover"), LIBRARY("Library"), SEARCH("Search"), QUEUE("Queue")
 }
 
 sealed interface Panel {
@@ -32,15 +32,22 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
     private var service: MusicService = PreviewLibrary()
     private var preferredId by mutableStateOf<String?>(null)
     private val commandLock = Mutex()
+    private val changedFavorites = mutableMapOf<String, Boolean>()
+    private val favoritesInFlight = mutableSetOf<String>()
     private var connectionJob: Job? = null
     private var catalogJob: Job? = null
     private var notification: Job? = null
 
+    var fullPlayer by mutableStateOf(false)
+        private set
+    private var queueOrigin: Page? = null
     var page by mutableStateOf(Page.HOME)
         private set
     var panel by mutableStateOf<Panel?>(null)
         internal set
     var section by mutableStateOf(Section.ALBUMS)
+        private set
+    var favoriteSection by mutableStateOf(Section.TRACKS)
         private set
     var query by mutableStateOf("")
     var server by mutableStateOf("")
@@ -60,7 +67,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
     val player get() = outputs.find { it.id == preferredId }
     var playback by mutableStateOf(Playback(""))
         private set
-    var upcoming by mutableStateOf(emptyList<MusicItem>())
+    var favorites by mutableStateOf(emptyList<MusicItem>())
         private set
     var albums by mutableStateOf(emptyList<MusicItem>())
         private set
@@ -128,12 +135,13 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         }
         catalogJob?.cancel()
         service = client
+        changedFavorites.clear()
         server = connection?.url.orEmpty()
         saved = connection != null
         outputs = devices
         preferredId = id
         playback = Playback(id.orEmpty())
-        upcoming = emptyList()
+        favorites = emptyList()
         albums = emptyList()
         query = ""
         ready = true
@@ -157,7 +165,6 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         }
         preferredId = player.id
         playback = Playback(player.id)
-        upcoming = emptyList()
         viewModelScope.launch {
             if (!preview) {
                 try {
@@ -170,9 +177,32 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun openPlayer() {
+        if (playback.current != null) fullPlayer = true else navigate(Page.LIBRARY, Section.ALBUMS)
+    }
+
+    fun back() {
+        val origin = queueOrigin
+        when {
+            fullPlayer -> fullPlayer = false
+            origin != null -> {
+                navigate(origin)
+                fullPlayer = true
+            }
+            else -> navigate(Page.HOME)
+        }
+    }
+
     fun navigate(destination: Page, filter: Section = section) {
+        queueOrigin = if (fullPlayer && destination == Page.QUEUE && page != Page.QUEUE) page else null
+        fullPlayer = false
         page = destination
         section = filter
+        reload()
+    }
+
+    fun filterFavorites(filter: Section) {
+        favoriteSection = filter
         reload()
     }
 
@@ -191,12 +221,19 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
             try {
                 val results = when (tab) {
                     Page.HOME -> service.library(Section.ALBUMS, 0, 16)
-                    Page.LIBRARY -> service.library(section, offset, PAGE_SIZE)
+                    Page.LIBRARY -> if (section == Section.FAVORITES) {
+                        service.library(favoriteSection, offset, PAGE_SIZE, favoriteOnly = true)
+                    } else service.library(section, offset, PAGE_SIZE)
                     Page.SEARCH -> if (search.isBlank()) emptyList() else service.search(search)
                     Page.QUEUE -> if (queueId.isEmpty()) emptyList()
                         else service.queue(queueId, offset, PAGE_SIZE)
                 }
-                if (tab == Page.HOME) albums = results else catalog = catalog + results
+                if (tab == Page.HOME) {
+                    albums = results
+                    favorites = service.library(Section.FAVORITES, 0, 12)
+                } else {
+                    catalog = catalog + results.map(::applyFavorite)
+                }
                 hasMore = when (tab) {
                     Page.QUEUE -> results.isNotEmpty() && catalog.size < playback.total
                     Page.LIBRARY -> results.size == PAGE_SIZE
@@ -241,7 +278,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         val selected = player
         if (selected == null) {
             playback = Playback("")
-            upcoming = emptyList()
+            fullPlayer = false
             playbackError = if (devices.isEmpty()) "No players online" else "Choose an available player"
             if (page == Page.QUEUE) {
                 catalogJob?.cancel()
@@ -251,21 +288,15 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
             }
             return
         }
-        val current = client.playback(selected)
+        val state = client.playback(selected)
+        val current = state.copy(current = state.current?.let(::applyFavorite))
         if (client !== service || selected.id != preferredId) return
         val old = playback
         playback = current
         playbackError = null
         val queueChanged = old.queueId != current.queueId || old.total != current.total ||
             old.shuffled != current.shuffled
-        val trackChanged = old.index != current.index || old.current != current.current
-        if (queueChanged || trackChanged) upcoming = emptyList()
         if (page == Page.QUEUE && (forceQueue || queueChanged)) reload()
-        if (forceQueue || queueChanged || trackChanged || (upcoming.isEmpty() && current.index + 1 < current.total)) {
-            val items = if (current.index + 1 >= current.total) emptyList()
-                else client.queue(current.queueId, current.index + 1, 3)
-            if (client === service && selected.id == preferredId) upcoming = items
-        }
     }
 
     private fun command(
@@ -291,18 +322,54 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun applyFavorite(item: MusicItem): MusicItem {
+        val favorite = changedFavorites[item.uri] ?: return item
+        return item.copy(favorite = favorite)
+    }
+
+    fun toggleFavorite(item: MusicItem) {
+        if (!favoritesInFlight.add(item.uri)) return
+        val client = service
+        val favorite = !item.favorite
+        viewModelScope.launch {
+            try {
+                client.setFavorite(item, favorite)
+                if (client !== service) return@launch
+                changedFavorites[item.uri] = favorite
+                playback = playback.copy(current = playback.current?.let(::applyFavorite))
+                albums = albums.map(::applyFavorite)
+                if (item.kind == "track") {
+                    favorites = favorites.filter { it.uri != item.uri }
+                    if (favorite) favorites = listOf(applyFavorite(item)) + favorites
+                }
+                catalog = catalog.map(::applyFavorite)
+                if (page == Page.LIBRARY && section == Section.FAVORITES) {
+                    if (favorite) reload() else catalog = catalog.filter { it.uri != item.uri }
+                }
+                if ((panel as? Panel.Actions)?.item == item) dismiss()
+                notifyUser(if (favorite) "Added to favorites" else "Removed from favorites")
+            } catch (e: Exception) {
+                if (client === service) notifyUser(e.friendlyMessage())
+            } finally {
+                favoritesInFlight.remove(item.uri)
+            }
+        }
+    }
+
     fun transport(action: Transport) = command { player, _ -> control(player.id, action) }
 
     fun play(item: MusicItem, append: Boolean) = command(refreshQueue = true) { player, state ->
         play(state.queueId, item.uri, append)
         if (player.id != preferredId || this !== service) return@command
         panel = null
-        if (append) notifyUser("Added to queue") else navigate(Page.HOME)
+        if (append) notifyUser("Added to queue") else fullPlayer = true
     }
 
     fun jump(index: Int) = command { player, state ->
         jump(state.queueId, index)
-        if (player.id == preferredId && this === service) navigate(Page.HOME)
+        if (player.id == preferredId && this === service) {
+            if (queueOrigin != null) back() else fullPlayer = true
+        }
     }
 
     fun seekBy(delta: Int) = command { player, state ->

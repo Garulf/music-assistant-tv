@@ -16,8 +16,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -67,12 +65,12 @@ val LocalRecords = staticCompositionLocalOf<ImageBitmap?> { null }
 
 @Composable
 fun MusicApp(model: MusicModel) {
-    BackHandler(enabled = model.page != Page.HOME && model.panel == null) {
-        model.navigate(Page.HOME)
+    BackHandler(enabled = (model.fullPlayer || model.page != Page.HOME) && model.panel == null) {
+        model.back()
     }
     MaterialTheme(colorScheme = darkColorScheme(primary = Sky, surface = Ink)) {
         BoxWithConstraints(
-            Modifier.fillMaxSize().background(Color(0xff06090d))
+            Modifier.fillMaxSize().background(Ink)
                 .onPreviewKeyEvent { handleRemote(model, it.nativeKeyEvent) },
         ) {
             val density = Density(constraints.maxWidth / 960f, LocalDensity.current.fontScale.coerceIn(.95f, 1.08f))
@@ -81,25 +79,23 @@ fun MusicApp(model: MusicModel) {
                 LocalDensity provides density, LocalContentColor provides Color.White,
                 LocalRecords provides covers,
             ) {
-                val width = constraints.maxWidth.toFloat()
-                Box(
-                    Modifier.fillMaxSize()
-                        .background(Brush.verticalGradient(listOf(Color(0xff142331), Color(0xff070c12))))
-                        .background(Brush.radialGradient(
-                            listOf(Color(0xff2a5270).copy(.72f), Color.Transparent),
-                            Offset(width * .16f, width * .08f), width * .54f,
-                        )),
-                ) {
-                    if (model.ready) {
+                Box(Modifier.fillMaxSize()) {
+                    if (model.ready && model.fullPlayer && model.playback.current != null) {
+                        NowPlaying(model, checkNotNull(model.playback.current))
+                    } else if (model.ready) {
                         Column(Modifier.fillMaxSize()) {
-                            Header(model)
-                            Box(Modifier.weight(1f).fillMaxWidth()) {
-                                when (model.page) {
-                                    Page.HOME -> Home(model)
-                                    Page.LIBRARY, Page.SEARCH, Page.QUEUE -> Browser(model)
+                            Row(Modifier.weight(1f).fillMaxWidth()) {
+                                SideMenu(model)
+                                Column(Modifier.weight(1f).fillMaxHeight()) {
+                                    if (model.page == Page.HOME) {
+                                        Header(model)
+                                        Box(Modifier.weight(1f)) { Discover(model) }
+                                    } else {
+                                        Browser(model)
+                                    }
                                 }
                             }
-                            Footer(model)
+                            PlayerBar(model)
                         }
                     } else {
                         Label("Connecting to Music Assistant…", 19, modifier = Modifier.align(Alignment.Center))
@@ -108,7 +104,7 @@ fun MusicApp(model: MusicModel) {
                     if (model.panel == null) {
                         model.notice?.let {
                             Label(it, 14, Ink, FontWeight.Bold, Modifier.align(Alignment.BottomCenter)
-                                .padding(bottom = 46.dp).background(Color.White, RoundedCornerShape(8.dp))
+                                .padding(bottom = if (model.fullPlayer) 16.dp else 86.dp).background(Color.White, RoundedCornerShape(8.dp))
                                 .padding(horizontal = 18.dp, vertical = 10.dp))
                         }
                     }
@@ -119,38 +115,129 @@ fun MusicApp(model: MusicModel) {
 }
 
 @Composable
-private fun Header(model: MusicModel) {
-    Row(
-        Modifier.fillMaxWidth().height(61.dp).padding(horizontal = Edge).focusGroup(),
-        verticalAlignment = Alignment.CenterVertically,
+private fun SideMenu(model: MusicModel) {
+    Column(
+        Modifier.width(157.dp).fillMaxHeight().background(Surface)
+            .padding(horizontal = 9.dp).focusGroup(),
     ) {
-        Symbol(Glyph.WAVE, 26.dp, Sky)
-        Spacer(Modifier.width(9.dp))
-        Label("Music Assistant", 19, Color.White, FontWeight.Bold, spacing = -.55f)
-        Spacer(Modifier.width(41.dp))
-        Page.entries.forEach { page ->
-            val icon = when (page) {
-                Page.HOME -> Glyph.HOME
-                Page.LIBRARY -> Glyph.LIBRARY
-                Page.SEARCH -> Glyph.SEARCH
-                Page.QUEUE -> Glyph.QUEUE
+        Row(Modifier.fillMaxWidth().height(61.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(5.dp))
+            Symbol(Glyph.BRAND, 24.dp)
+            Spacer(Modifier.width(7.dp))
+            Label("Music Assistant", 14, Color.White, FontWeight.Bold, spacing = -.4f)
+        }
+        MenuHeading("Explore")
+        MenuItem("Discover", Glyph.COMPASS, model.page == Page.HOME) { model.navigate(Page.HOME) }
+        MenuItem("Search", Glyph.SEARCH, model.page == Page.SEARCH) { model.navigate(Page.SEARCH) }
+        MenuItem("Queue", Glyph.QUEUE, model.page == Page.QUEUE) { model.navigate(Page.QUEUE) }
+        Spacer(Modifier.height(13.dp))
+        MenuHeading("Library")
+        Section.entries.forEach { section ->
+            val icon = when (section) {
+                Section.ALBUMS -> Glyph.RECORD
+                Section.PLAYLISTS -> Glyph.PLAYLIST
+                Section.TRACKS -> Glyph.TRACK
+                Section.FAVORITES -> Glyph.HEART
             }
-            Pill(page.label, { model.navigate(page) }, selected = page == model.page, icon = icon)
+            val name = if (section == Section.FAVORITES) "Favorites" else section.label
+            MenuItem(name, icon, model.page == Page.LIBRARY && model.section == section) {
+                model.navigate(Page.LIBRARY, section)
+            }
         }
         Spacer(Modifier.weight(1f))
-        KeyButton("Choose player", { model.panel = Panel.Outputs }, Modifier.height(38.dp)) {
-            Spacer(Modifier.width(7.dp))
-            Symbol(Glyph.SPEAKER, 17.dp)
-            Label(model.player?.name ?: "Players", 13, modifier = Modifier
-                .widthIn(max = 128.dp).padding(horizontal = 7.dp))
-            Symbol(Glyph.DOWN, 12.dp)
-            Spacer(Modifier.width(6.dp))
+        MenuItem("Settings", Glyph.SETTINGS, false) { model.panel = Panel.Server }
+        Spacer(Modifier.height(11.dp))
+    }
+}
+
+@Composable
+private fun MenuHeading(label: String) {
+    Label(label, 12, Muted, FontWeight.Medium, Modifier.padding(start = 14.dp, bottom = 7.dp))
+}
+
+@Composable
+private fun MenuItem(label: String, icon: Glyph, active: Boolean, activate: () -> Unit) {
+    KeyButton(label, activate, Modifier.fillMaxWidth().height(39.dp), selected = active, radius = 18.dp) {
+        Spacer(Modifier.width(11.dp))
+        Symbol(icon, 18.dp)
+        Spacer(Modifier.width(11.dp))
+        Label(label, 14, weight = if (active) FontWeight.Bold else FontWeight.Medium)
+        Spacer(Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun Header(model: MusicModel) {
+    Row(
+        Modifier.fillMaxWidth().height(61.dp).padding(horizontal = Edge),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Label("Discover", 26, Color.White, FontWeight.Bold, spacing = -.45f)
+        Spacer(Modifier.weight(1f))
+        if (model.preview) {
+            Box(Modifier.size(6.dp).background(Color(0xffffc471), CircleShape))
+            Label("Preview mode", 12, Muted, modifier = Modifier.padding(horizontal = 8.dp))
+            KeyButton("Connect server", { model.panel = Panel.Server }, Modifier.height(36.dp), tint = Sky) {
+                Label("Connect server", 13, weight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp))
+            }
+        } else {
+            Label(model.playbackError ?: model.server.removePrefix("https://"), 13, Muted,
+                modifier = Modifier.widthIn(max = 350.dp))
         }
-        KeyButton("Server settings", { model.panel = Panel.Server }, Modifier.size(38.dp)) {
-            Symbol(Glyph.SETTINGS, 19.dp)
-        }
-        Spacer(Modifier.width(13.dp))
+        Spacer(Modifier.width(15.dp))
         Clock()
+    }
+}
+
+@Composable
+fun PlayerSelector(model: MusicModel, modifier: Modifier = Modifier) {
+    KeyButton("Choose player", { model.panel = Panel.Outputs }, modifier.height(38.dp), base = Frost) {
+        Spacer(Modifier.width(12.dp))
+        Symbol(Glyph.SPEAKER, 16.dp)
+        Spacer(Modifier.width(5.dp))
+        Box(Modifier.size(5.dp).background(if (model.player == null) Muted else Color(0xff8bd681), CircleShape))
+        Label(model.player?.name ?: "Players", 13, modifier = Modifier
+            .widthIn(max = 128.dp).padding(horizontal = 7.dp))
+        Symbol(Glyph.DOWN, 12.dp)
+        Spacer(Modifier.width(10.dp))
+    }
+}
+
+@Composable
+private fun PlayerBar(model: MusicModel) {
+    val current = model.playback.current
+    Row(
+        Modifier.fillMaxWidth().height(76.dp).background(Surface).padding(horizontal = 15.dp)
+            .focusGroup(), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        KeyButton("Now playing", model::openPlayer,
+            Modifier.width(236.dp).height(63.dp), radius = 12.dp) {
+            Spacer(Modifier.width(5.dp))
+            Cover(current, Modifier.size(47.dp))
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)) {
+                Label(current?.title ?: "Choose music", 14, weight = FontWeight.Bold)
+                Label(current?.subtitle.orEmpty(), 12, LocalContentColor.current.copy(.8f))
+            }
+        }
+        if (current != null) FavoriteButton(model, current)
+        Spacer(Modifier.weight(1f))
+        Column(Modifier.width(334.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                KeyButton("Previous track", { model.transport(Transport.PREVIOUS) }, Modifier.size(38.dp)) {
+                    Symbol(Glyph.PREVIOUS, 19.dp)
+                }
+                PlayButton(model, Modifier.size(44.dp))
+                KeyButton("Next track", { model.transport(Transport.NEXT) }, Modifier.size(38.dp)) {
+                    Symbol(Glyph.NEXT, 19.dp)
+                }
+            }
+            if (current != null) Timeline(model)
+        }
+        Spacer(Modifier.weight(1f))
+        KeyButton("Open queue", { model.navigate(Page.QUEUE) }, Modifier.size(39.dp),
+            selected = model.page == Page.QUEUE) { Symbol(Glyph.QUEUE, 19.dp) }
+        PlayerSelector(model)
     }
 }
 
@@ -166,37 +253,4 @@ private fun Clock() {
         }
     }
     Label(value, 14, Soft, FontWeight.SemiBold)
-}
-
-@Composable
-private fun Footer(model: MusicModel) {
-    Row(
-        Modifier.fillMaxWidth().height(35.dp).background(Color.Black.copy(.38f))
-            .padding(horizontal = Edge),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(6.dp).background(
-            if (model.preview || model.playbackError != null) Color(0xffffc471) else Color(0xff7dcb5c),
-            CircleShape,
-        ))
-        Spacer(Modifier.width(7.dp))
-        if (model.preview) {
-            Label("Preview mode", 12, Muted)
-            Spacer(Modifier.width(6.dp))
-            KeyButton("Connect server", { model.panel = Panel.Server }, Modifier.height(32.dp), tint = Sky) {
-                Label("Connect server", 12, weight = FontWeight.Bold, modifier = Modifier.padding(start = 9.dp))
-                Symbol(Glyph.RIGHT, 14.dp)
-                Spacer(Modifier.width(6.dp))
-            }
-        } else {
-            Label(model.playbackError ?: model.server.removePrefix("https://"), 12, Muted,
-                modifier = Modifier.widthIn(max = 490.dp))
-        }
-        Spacer(Modifier.weight(1f))
-        Label("OK", 10, Ink, FontWeight.Black, Modifier.background(Soft, RoundedCornerShape(4.dp))
-            .padding(horizontal = 4.dp, vertical = 1.dp))
-        Label("SELECT", 10, Soft, FontWeight.Bold, Modifier.padding(start = 7.dp, end = 20.dp), .7f)
-        Symbol(Glyph.BACK, 16.dp, Soft)
-        Label("BACK", 10, Soft, FontWeight.Bold, Modifier.padding(start = 6.dp), .7f)
-    }
 }

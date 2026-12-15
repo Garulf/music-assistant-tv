@@ -24,6 +24,9 @@ class TvNavigationTest {
         awaitPreview()
         val pause = screen.onNodeWithContentDescription("Pause")
         screenshot("home")
+        screen.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionCenter) }
+        screen.onNodeWithText("Now Playing").assertIsDisplayed()
+        screenshot("player")
         pause.assertIsFocused()
         pause.performKeyInput { pressKey(Key.DirectionCenter) }
         screen.onNodeWithContentDescription("Play").assertIsFocused()
@@ -38,11 +41,10 @@ class TvNavigationTest {
     @Test
     fun libraryOpensActionsAndQueueAndBackReturnsHome() {
         awaitPreview()
-        screen.onNodeWithContentDescription("Library").performClick()
-        screen.onNodeWithText("Mira Vale").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Albums").performClick()
+        screen.onNodeWithText("Afterglow").assertIsDisplayed()
         screenshot("library")
-        screen.onNodeWithContentDescription("Albums").assertIsFocused()
-            .performKeyInput { pressKey(Key.DirectionDown) }
+        screen.onNodeWithText("Form").assertIsFocused()
         screen.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionCenter) }
         screen.onNodeWithContentDescription("Play now").assertIsFocused()
         screen.onNodeWithContentDescription("Add to queue").performClick()
@@ -50,7 +52,8 @@ class TvNavigationTest {
         screen.onNodeWithText("10 tracks").assertIsDisplayed()
         screenshot("queue")
         screen.runOnUiThread { screen.activity.onBackPressedDispatcher.onBackPressed() }
-        screen.onNodeWithContentDescription("Pause").assertIsFocused()
+        screen.onNodeWithText("Players").assertIsDisplayed()
+        screen.onNode(isFocused()).assertHasClickAction()
     }
 
     @Test
@@ -59,7 +62,7 @@ class TvNavigationTest {
         screen.onNodeWithContentDescription("Choose player").performClick()
         screen.onNodeWithContentDescription("Office").performClick()
         screen.onNodeWithContentDescription("Play").assertIsDisplayed()
-        screen.onNodeWithText("Office").assertIsDisplayed()
+        screen.onAllNodesWithText("Office").assertCountEquals(2)
         screen.onNodeWithContentDescription("Search").performClick()
         screen.onNode(hasSetTextAction()).performTextInput("tide")
         screen.mainClock.advanceTimeBy(500)
@@ -85,6 +88,7 @@ class TvNavigationTest {
     @Test
     fun dpadSeeksAndReturnsToControls() {
         awaitPreview()
+        screen.onNodeWithContentDescription("Now playing").performClick()
         screen.onNodeWithContentDescription("Pause").performKeyInput {
             pressKey(Key.DirectionCenter)
             pressKey(Key.DirectionUp)
@@ -95,6 +99,49 @@ class TvNavigationTest {
         screen.onNodeWithText(timeLabel(start + 10)).assertIsDisplayed()
         screen.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
         screen.onNode(isFocused()).assertHasClickAction()
+    }
+
+    @Test
+    fun favoritesAndMiniPlayerStayInSyncAcrossLibraryViews() {
+        awaitPreview()
+        screen.onNodeWithContentDescription("Remove from favorites").performClick()
+        screen.onNodeWithContentDescription("Favorites").performClick()
+        screen.onNodeWithContentDescription("List view").performClick()
+        screen.onNodeWithContentDescription("Options for Beyond the Tide").assertDoesNotExist()
+        screen.onNodeWithContentDescription("Add to favorites").performClick()
+        screen.onNodeWithContentDescription("Options for Beyond the Tide").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Pause").performClick()
+        screen.onNodeWithContentDescription("Now playing").performClick()
+        screen.onNodeWithContentDescription("Play").assertIsFocused()
+        screen.onNodeWithContentDescription("Remove from favorites").assertIsDisplayed()
+    }
+
+    @Test
+    fun playerQuietlyHidesControlsAndBackRetracesQueue() {
+        awaitPreview()
+        screen.onNodeWithContentDescription("Now playing").performClick()
+        screen.mainClock.advanceTimeBy(9100)
+        screenshot("listening")
+        screen.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionRight) }
+        screen.onNodeWithContentDescription("Pause").assertIsFocused()
+        screen.onNodeWithContentDescription("Queue").performClick()
+        screen.onNodeWithText("9 tracks").assertIsDisplayed()
+        screen.runOnUiThread { screen.activity.onBackPressedDispatcher.onBackPressed() }
+        screen.onNodeWithText("Now Playing").assertIsDisplayed()
+        screen.runOnUiThread { screen.activity.onBackPressedDispatcher.onBackPressed() }
+        screen.onNodeWithText("Players").assertIsDisplayed()
+    }
+
+    @Test
+    fun albumFavoritesHaveTheirOwnFilter() {
+        awaitPreview()
+        screen.onNodeWithContentDescription("Albums").performClick()
+        screen.onNodeWithText("Form").performClick()
+        screen.onNodeWithContentDescription("Add to favorites").performClick()
+        screen.onNodeWithContentDescription("Favorites").performClick()
+        screen.onAllNodesWithContentDescription("Albums").onLast().performClick()
+        screen.onNodeWithText("Form").assertIsDisplayed()
+        screen.onNodeWithText("Redshift").assertDoesNotExist()
     }
 
     private fun elapsedSeconds(): Int {

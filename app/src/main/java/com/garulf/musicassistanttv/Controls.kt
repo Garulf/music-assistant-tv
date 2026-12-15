@@ -30,13 +30,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import coil3.compose.AsyncImage
 
-val Ink = Color(0xff0c1723)
-val Soft = Color(0xffdfe6ef)
-val Muted = Color(0xffa7b6c6)
-val Sky = Color(0xff67c4ff)
-val Blue = Color(0xff1a9fff)
+val Ink = Color(0xff101418)
+val Soft = Color(0xffe0e2e9)
+val Muted = Color(0xffb4bdc6)
+val Sky = Color(0xff4fcdf7)
+val Blue = Color(0xff18bcf2)
+val Blush = Color(0xffffb1c8)
+val Surface = Color(0xff1c2024)
 val Frost = Color.White.copy(alpha = .10f)
-val Edge = 33.dp
+val Edge = 23.dp
 
 @Composable
 fun InitialFocus(target: FocusRequester, vararg keys: Any?) {
@@ -80,12 +82,12 @@ fun KeyButton(
     val shape = RoundedCornerShape(radius)
     val fill = when {
         focused -> Color.White
-        selected -> Color.White.copy(.19f)
+        selected -> Color(0xff004c6b)
         else -> base
     }
     val foreground = when {
         focused -> Ink
-        selected -> Color.White
+        selected -> Color(0xffcbe6ff)
         else -> tint
     }
     Row(
@@ -128,10 +130,10 @@ fun Pill(
 }
 
 @Composable
-fun Cover(item: MusicItem?, modifier: Modifier) {
+fun Cover(item: MusicItem?, modifier: Modifier, radius: Dp = 7.dp) {
     val art = item?.image
     Box(
-        modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xff233649)),
+        modifier.clip(RoundedCornerShape(radius)).background(Color(0xff31353a)),
         contentAlignment = Alignment.Center,
     ) {
         Symbol(Glyph.RECORD, 28.dp, Muted)
@@ -166,12 +168,16 @@ fun ArtworkTile(item: MusicItem, onClick: () -> Unit, modifier: Modifier = Modif
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f)
                 .graphicsLayer { scaleX = scale; scaleY = scale }
-                .border(2.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(7.dp))
+                .border(2.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(10.dp))
                 .padding(3.5.dp),
         ) {
             Cover(item, Modifier.fillMaxSize())
         }
-        Label(item.title, 13, Color.White, FontWeight.Bold, Modifier.padding(start = 4.dp, top = 3.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 3.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Label(item.title, 13, Color.White, FontWeight.Bold, Modifier.weight(1f))
+            if (item.favorite) Symbol(Glyph.HEART_FILLED, 13.dp, Blush)
+        }
         Label(item.subtitle.ifBlank { item.kind.replaceFirstChar { it.uppercase() } }, 12,
             if (focused) Soft else Muted, modifier = Modifier.padding(start = 4.dp))
     }
@@ -182,4 +188,17 @@ fun timeLabel(seconds: Int): String {
     val rest = (seconds % 60).toString().padStart(2, '0')
     if (minutes < 60) return "$minutes:$rest"
     return "${minutes / 60}:${(minutes % 60).toString().padStart(2, '0')}:$rest"
+}
+
+@Composable
+fun FavoriteButton(model: MusicModel, item: MusicItem) {
+    if (item.kind !in listOf("album", "playlist", "track") || (!model.preview && "://" !in item.uri)) return
+    KeyButton(
+        if (item.favorite) "Remove from favorites" else "Add to favorites",
+        { model.toggleFavorite(item) },
+        Modifier.size(40.dp),
+        tint = if (item.favorite) Blush else Soft,
+    ) {
+        Symbol(if (item.favorite) Glyph.HEART_FILLED else Glyph.HEART, 20.dp)
+    }
 }

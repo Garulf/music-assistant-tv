@@ -74,13 +74,53 @@ class MusicAssistantTest {
         )
         val item = api.library(Section.FAVORITES, 40, 20).single()
         assertEquals(
-            MusicItem("library://track/1", "Signal", "A, B", httpsUrl("/ma/imageproxy/cover123?size=512"), 154),
+            MusicItem("library://track/1", "Signal", "A, B", httpsUrl("/ma/imageproxy/cover123?size=512"),
+                duration = 154, favorite = true),
             item
         )
         val request = args("music/tracks/library_items")
         assertTrue(request.getBoolean("favorite"))
         assertEquals(40, request.getInt("offset"))
         assertEquals(20, request.getInt("limit"))
+    }
+
+    @Test
+    fun addsByUriAndRemovesByLibraryId() = runBlocking {
+        val album = MusicItem("library://album/42", "Afterglow", kind = "album")
+        respond("null")
+        api.setFavorite(album, true)
+        assertEquals(album.uri, args("music/favorites/add_item").getString("item"))
+        respond("null")
+        api.setFavorite(album, false)
+        val remove = args("music/favorites/remove_item")
+        assertEquals("album", remove.getString("media_type"))
+        assertEquals("42", remove.getString("library_item_id"))
+    }
+
+    @Test
+    fun resolvesProviderFavoritesBeforeRemoval() = runBlocking {
+        respond("""{"playlists":[{"uri":"music_1://playlist/folder/list","name":"Late","favorite":true}]}""")
+        val playlist = api.search("Late").single()
+        args("music/search")
+        assertTrue(playlist.favorite)
+        respond("""{"provider":"library","item_id":"12"}""")
+        respond("null")
+        api.setFavorite(playlist, false)
+        val lookup = args("music/get_library_item")
+        assertEquals("playlist", lookup.getString("media_type"))
+        assertEquals("folder/list", lookup.getString("item_id"))
+        assertEquals("music_1", lookup.getString("provider_instance_id_or_domain"))
+        assertEquals("12", args("music/favorites/remove_item").getString("library_item_id"))
+    }
+
+    @Test
+    fun missingLibraryMappingCannotRemoveAnUnrelatedItemWithTheSameId() {
+        respond("null")
+        assertThrows(MusicError::class.java) {
+            runBlocking { api.setFavorite(MusicItem("external://track/42", "Signal"), false) }
+        }
+        args("music/get_library_item")
+        assertEquals(1, server.requestCount)
     }
 
     @Test

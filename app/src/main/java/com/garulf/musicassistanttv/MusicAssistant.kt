@@ -60,15 +60,17 @@ class MusicAssistant internal constructor(baseUrl: String, token: String, http: 
             )
         }
 
-    override suspend fun library(section: Section, offset: Int, limit: Int): List<MusicItem> {
+    override suspend fun library(section: Section, offset: Int, limit: Int, favoriteOnly: Boolean): List<MusicItem> {
         val kind = when (section) {
             Section.ALBUMS -> "album"
             Section.PLAYLISTS -> "playlist"
             Section.TRACKS, Section.FAVORITES -> "track"
         }
         val args = JSONObject().put("offset", offset).put("limit", limit)
-        if (section == Section.FAVORITES) args.put("favorite", true)
-        return command("music/${kind}s/library_items", args).objects().map { item(it, kind) }
+        if (favoriteOnly) args.put("favorite", true)
+        return command("music/${kind}s/library_items", args).objects().map {
+            item(it, kind, favoriteOnly = favoriteOnly)
+        }
     }
 
     override suspend fun search(query: String): List<MusicItem> {
@@ -81,6 +83,26 @@ class MusicAssistant internal constructor(baseUrl: String, token: String, http: 
         return kinds.flatMap { kind ->
             results.optJSONArray("${kind}s")?.objects()?.map { item(it, kind) }.orEmpty()
         }.distinctBy { it.uri }
+    }
+
+    override suspend fun setFavorite(item: MusicItem, favorite: Boolean) {
+        val provider = item.uri.substringBefore("://", "")
+        val id = item.uri.substringAfter("://${item.kind}/", "")
+        if (provider.isBlank() || id.isBlank()) {
+            throw MusicError("This item cannot be saved to favorites.")
+        }
+        if (favorite) {
+            command("music/favorites/add_item", JSONObject().put("item", item.uri))
+            return
+        }
+        val libraryId = if (provider == "library") id else {
+            val lookup = JSONObject().put("media_type", item.kind).put("item_id", id)
+                .put("provider_instance_id_or_domain", provider)
+            val match = command("music/get_library_item", lookup) as? JSONObject
+            match?.text("item_id") ?: throw MusicError("Could not find this item in your library.")
+        }
+        val args = JSONObject().put("media_type", item.kind).put("library_item_id", libraryId)
+        command("music/favorites/remove_item", args)
     }
 
     override suspend fun playback(player: Player): Playback {
@@ -133,7 +155,7 @@ class MusicAssistant internal constructor(baseUrl: String, token: String, http: 
         command("player_queues/shuffle", JSONObject().put("queue_id", queueId).put("shuffle_enabled", enabled))
     }
 
-    private fun item(entry: JSONObject, kind: String = "track"): MusicItem {
+    private fun item(entry: JSONObject, kind: String = "track", favoriteOnly: Boolean = false): MusicItem {
         val media = entry.optJSONObject("media_item") ?: entry
         val album = media.optJSONObject("album")
         val artists = media.optJSONArray("artists")?.objects()
@@ -142,9 +164,11 @@ class MusicAssistant internal constructor(baseUrl: String, token: String, http: 
             uri = media.text("uri") ?: entry.text("queue_item_id") ?: invalidResponse(),
             title = media.text("name") ?: entry.text("name") ?: "Untitled",
             subtitle = artists.ifEmpty { media.text("owner") ?: album?.text("name").orEmpty() },
+            album = album?.text("name").orEmpty(),
             image = entry.optJSONObject("image")?.let(::imageUrl) ?: album?.let(::artwork) ?: artwork(media),
             duration = entry.optInt("duration", media.optInt("duration")).coerceAtLeast(0),
-            kind = media.text("media_type") ?: kind
+            kind = media.text("media_type") ?: kind,
+            favorite = favoriteOnly || media.optBoolean("favorite")
         )
     }
 

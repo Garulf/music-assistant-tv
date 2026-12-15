@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 enum class Glyph {
     WAVE, HOME, SEARCH, LIBRARY, QUEUE, SPEAKER, SETTINGS, DOWN, RIGHT, SHUFFLE,
     PREVIOUS, PLAY, PAUSE, NEXT, VOLUME, MINUS, PLUS, BACK, CHECK, RECORD,
+    COMPASS, HEART, HEART_FILLED, TRACK, PLAYLIST, GRID, LIST, BRAND,
 }
 
 @Composable
@@ -60,6 +61,7 @@ private fun DrawScope.drawGlyph(icon: Glyph, color: Color) {
     }
 
     when (icon) {
+        Glyph.BRAND -> drawBrand()
         Glyph.WAVE -> {
             line(3f, 10f, 3f, 14f, 3f)
             line(7.5f, 5.5f, 7.5f, 18.5f, 3f)
@@ -84,6 +86,56 @@ private fun DrawScope.drawGlyph(icon: Glyph, color: Color) {
         Glyph.SEARCH -> {
             drawCircle(color, 7.5f, Offset(10.5f, 10.5f), style = outline)
             line(16f, 16f, 21f, 21f)
+        }
+        Glyph.COMPASS -> {
+            drawCircle(color, 10f, Offset(12f, 12f), style = outline)
+            trace {
+                moveTo(17f, 7f)
+                lineTo(14f, 14f)
+                lineTo(7f, 17f)
+                lineTo(10f, 10f)
+                close()
+            }
+        }
+        Glyph.HEART, Glyph.HEART_FILLED -> {
+            val heart = Path().apply {
+                moveTo(12f, 21f)
+                cubicTo(10f, 19.3f, 2f, 13.7f, 2f, 9f)
+                cubicTo(2f, 3.3f, 8.5f, 1.5f, 12f, 6f)
+                cubicTo(15.5f, 1.5f, 22f, 3.3f, 22f, 9f)
+                cubicTo(22f, 13.7f, 14f, 19.3f, 12f, 21f)
+                close()
+            }
+            if (icon == Glyph.HEART_FILLED) drawPath(heart, color)
+            drawPath(heart, color, style = outline)
+        }
+        Glyph.TRACK -> {
+            drawCircle(color, 4.5f, Offset(8.5f, 17f))
+            line(12f, 17f, 12f, 3.5f)
+            drawRoundRect(color, Offset(11f, 2.5f), Size(9f, 5f), CornerRadius(1f))
+        }
+        Glyph.PLAYLIST -> {
+            line(3f, 5f, 13f, 5f)
+            line(3f, 11f, 13f, 11f)
+            line(3f, 17f, 8f, 17f)
+            drawCircle(color, 3.5f, Offset(14.5f, 17.5f))
+            line(17f, 17.5f, 17f, 5f)
+            drawRoundRect(color, Offset(16f, 4f), Size(6.5f, 4f), CornerRadius(1f))
+        }
+        Glyph.GRID -> {
+            for (row in 0..1) {
+                for (column in 0..1) {
+                    val corner = Offset(3f + column * 11f, 3f + row * 11f)
+                    drawRoundRect(color, corner, Size(7f, 7f), CornerRadius(1.25f), style = outline)
+                }
+            }
+        }
+        Glyph.LIST -> {
+            for (row in 0..2) {
+                val y = 5f + row * 7f
+                drawCircle(color, 1.5f, Offset(4f, y))
+                line(9f, y, 21f, y)
+            }
         }
         Glyph.LIBRARY -> {
             line(3f, 4f, 3f, 20f)
@@ -214,4 +266,30 @@ private fun DrawScope.drawGlyph(icon: Glyph, color: Color) {
             drawArc(color, 12f, 66f, false, Offset(5.5f, 5.5f), Size(13f, 13f), style = outline)
         }
     }
+}
+
+private fun DrawScope.drawBrand() {
+    val house = Path().apply {
+        moveTo(10.9f, 0.8f)
+        quadraticTo(12f, -0.3f, 13.1f, 0.8f)
+        lineTo(23f, 10.7f)
+        quadraticTo(24f, 11.7f, 24f, 13.2f)
+        lineTo(24f, 22.1f)
+        quadraticTo(24f, 23.7f, 22.4f, 23.7f)
+        lineTo(1.6f, 23.7f)
+        quadraticTo(0f, 23.7f, 0f, 22.1f)
+        lineTo(0f, 13.2f)
+        quadraticTo(0f, 11.7f, 1f, 10.7f)
+        close()
+    }
+    drawPath(house, Color(0xFF18BCF2))
+
+    fun level(x: Float, height: Float) {
+        drawLine(Color.White, Offset(x, 14f - height / 2), Offset(x, 14f + height / 2), 2.25f, StrokeCap.Round)
+    }
+    level(4f, 3f)
+    level(8f, 9f)
+    level(12f, 13f)
+    level(16f, 6.5f)
+    level(20f, 3f)
 }

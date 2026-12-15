@@ -21,11 +21,12 @@ class PreviewLibrary(private val clock: () -> Long = System::currentTimeMillis) 
         "Beyond the Tide", "Intervals", "In Motion", "Open Road", "Late Session",
         "Slow Drift", "Petals", "Half Light", "First Snow",
     ).mapIndexed { i, name ->
-        albums[i].copy(uri = "track:$i", title = name, duration = 262 - i * 9, kind = "track")
+        albums[i].copy(uri = "track:$i", title = name, album = albums[i].title, duration = 262 - i * 9, kind = "track")
     }
     private val playlists = listOf("Late night", "On the road", "Sunday morning").mapIndexed { i, name ->
         MusicItem("playlist:$i", name, "3 tracks", "cover:${i + 3}", kind = "playlist")
     }
+    private val favorites = tracks.filterIndexed { index, _ -> index % 2 == 0 }.mapTo(mutableSetOf()) { it.uri }
     private val rooms = listOf(Player("lounge", "Living Room", 42), Player("desk", "Office", 28))
         .associate { it.id to Room(it) }
 
@@ -63,24 +64,30 @@ class PreviewLibrary(private val clock: () -> Long = System::currentTimeMillis) 
 
     override suspend fun players() = rooms.values.map { it.player }
 
-    override suspend fun library(section: Section, offset: Int, limit: Int) = when (section) {
+    private fun withFavorite(item: MusicItem) = item.copy(favorite = item.uri in favorites)
+
+    override suspend fun setFavorite(item: MusicItem, favorite: Boolean) {
+        if (favorite) favorites.add(item.uri) else favorites.remove(item.uri)
+    }
+
+    override suspend fun library(section: Section, offset: Int, limit: Int, favoriteOnly: Boolean) = when (section) {
         Section.ALBUMS -> albums.drop(1) + albums.first()
         Section.PLAYLISTS -> playlists
         Section.TRACKS -> tracks
-        Section.FAVORITES -> tracks.filterIndexed { index, _ -> index % 2 == 0 }
-    }.drop(offset).take(limit)
+        Section.FAVORITES -> tracks
+    }.filter { !favoriteOnly || it.uri in favorites }.drop(offset).take(limit).map(::withFavorite)
 
     override suspend fun search(query: String) = (tracks + albums + playlists).filter {
         it.title.contains(query, ignoreCase = true) || it.subtitle.contains(query, ignoreCase = true)
-    }
+    }.map(::withFavorite)
 
     override suspend fun playback(player: Player) = with(rooms.getValue(player.id)) {
         update()
-        Playback(player.id, tracks[order[index]], playing, seconds, index, order.size, shuffled)
+        Playback(player.id, withFavorite(tracks[order[index]]), playing, seconds, index, order.size, shuffled)
     }
 
     override suspend fun queue(queueId: String, offset: Int, limit: Int) =
-        rooms.getValue(queueId).order.drop(offset).take(limit).map { tracks[it] }
+        rooms.getValue(queueId).order.drop(offset).take(limit).map { withFavorite(tracks[it]) }
 
     override suspend fun play(queueId: String, uri: String, append: Boolean) {
         val id = uri.substringAfter(':').toInt()
