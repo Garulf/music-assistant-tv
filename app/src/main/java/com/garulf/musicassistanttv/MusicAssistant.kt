@@ -126,12 +126,23 @@ class MusicAssistant internal constructor(baseUrl: String, token: String, http: 
         }.distinctBy { it.uri }
     }
 
-    override suspend fun setFavorite(item: MusicItem, favorite: Boolean) {
-        val provider = item.uri.substringBefore("://", "")
-        val id = item.uri.substringAfter("://${item.kind}/", "")
-        if (provider.isBlank() || id.isBlank()) {
-            throw MusicError("This item cannot be saved to favorites.")
+    override suspend fun playlistTracks(playlist: MusicItem): List<MusicItem> =
+        withContext(Dispatchers.IO) {
+            val (provider, id) = mediaSource(playlist.uri, "playlist", "This playlist cannot be opened.")
+            val args = JSONObject().put("item_id", id).put("provider_instance_id_or_domain", provider)
+                .put("limit", 0)
+            command("music/playlists/playlist_tracks", args).objects().map { item(it) }
         }
+
+    private fun mediaSource(uri: String, kind: String, error: String): Pair<String, String> {
+        val provider = uri.substringBefore("://", "")
+        val id = uri.substringAfter("$provider://$kind/", "")
+        if (provider.isBlank() || id.isBlank()) throw MusicError(error)
+        return provider to id
+    }
+
+    override suspend fun setFavorite(item: MusicItem, favorite: Boolean) {
+        val (provider, id) = mediaSource(item.uri, item.kind, "This item cannot be saved to favorites.")
         if (favorite) {
             command("music/favorites/add_item", JSONObject().put("item", item.uri))
             return

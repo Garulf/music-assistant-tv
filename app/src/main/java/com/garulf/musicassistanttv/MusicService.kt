@@ -38,6 +38,7 @@ interface MusicService {
     suspend fun players(): List<Player>
     suspend fun library(section: Section, offset: Int, limit: Int, favoriteOnly: Boolean = section == Section.FAVORITES): List<MusicItem>
     suspend fun search(query: String): List<MusicItem>
+    suspend fun playlistTracks(playlist: MusicItem): List<MusicItem>
     suspend fun setFavorite(item: MusicItem, favorite: Boolean)
     suspend fun playback(player: Player): Playback
     suspend fun queue(queueId: String, offset: Int, limit: Int): List<MusicItem>

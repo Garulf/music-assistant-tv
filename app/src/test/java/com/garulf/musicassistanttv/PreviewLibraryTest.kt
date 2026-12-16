@@ -56,6 +56,23 @@ class PreviewLibraryTest {
     }
 
     @Test
+    fun browsingShowsTheSameTracksAsPlayAllWithoutChangingPlayback() = runBlocking {
+        val service = PreviewLibrary { 0L }
+        val player = service.players().first()
+        val playlist = service.library(Section.PLAYLISTS, 1, 1).single()
+        val playing = service.playback(player)
+        val queue = service.queue(player.id, 0, 20)
+        val tracks = service.playlistTracks(playlist)
+        assertEquals(listOf("Open Road", "Late Session", "Slow Drift"), tracks.map { it.title })
+        assertEquals(playing, service.playback(player))
+        assertEquals(queue, service.queue(player.id, 0, 20))
+        service.setFavorite(tracks.first(), true)
+        assertTrue(service.playlistTracks(playlist).first().favorite)
+        service.play(player.id, playlist.uri, false)
+        assertEquals(service.playlistTracks(playlist), service.queue(player.id, 0, 20))
+    }
+
+    @Test
     fun playingPlaylistReplacesQueueAndAppendingKeepsCurrentItem() = runBlocking {
         val service = PreviewLibrary()
         val player = service.players().first()

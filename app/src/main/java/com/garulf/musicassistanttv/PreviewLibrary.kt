@@ -89,9 +89,16 @@ class PreviewLibrary(private val clock: () -> Long = System::currentTimeMillis) 
     override suspend fun queue(queueId: String, offset: Int, limit: Int) =
         rooms.getValue(queueId).order.drop(offset).take(limit).map { withFavorite(tracks[it]) }
 
-    override suspend fun play(queueId: String, uri: String, append: Boolean) {
+    private fun trackIds(uri: String): List<Int> {
         val id = uri.substringAfter(':').toInt()
-        val selection = if (uri.startsWith("playlist:")) List(3) { id * 3 + it } else listOf(id)
+        return if (uri.startsWith("playlist:")) List(3) { id * 3 + it } else listOf(id)
+    }
+
+    override suspend fun playlistTracks(playlist: MusicItem) =
+        trackIds(playlist.uri).map { withFavorite(tracks[it]) }
+
+    override suspend fun play(queueId: String, uri: String, append: Boolean) {
+        val selection = trackIds(uri)
         with(rooms.getValue(queueId)) {
             if (append) order += selection else {
                 order = selection

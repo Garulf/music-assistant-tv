@@ -85,6 +85,43 @@ class MusicAssistantTest {
     }
 
     @Test
+    fun browsesAProviderPlaylistInOrderIncludingRepeatedTracks() = runBlocking {
+        val playlist = MusicItem("music_1://playlist/folder/list", "Late", kind = "playlist")
+        val track = """{"uri":"music_1://track/2","name":"Signal","duration":190,
+            "artists":[{"name":"A"}],"album":{"name":"Light"},"favorite":true}"""
+        respond("""[$track,{"uri":"library://track/1","name":"Moon"},$track]""")
+        val tracks = api.playlistTracks(playlist)
+        assertEquals(listOf("Signal", "Moon", "Signal"), tracks.map { it.title })
+        assertEquals(MusicItem("music_1://track/2", "Signal", "A", duration = 190,
+            favorite = true, album = "Light"), tracks.first())
+        assertEquals(tracks.first(), tracks.last())
+        val request = args("music/playlists/playlist_tracks")
+        assertEquals("folder/list", request.getString("item_id"))
+        assertEquals("music_1", request.getString("provider_instance_id_or_domain"))
+        assertEquals(0, request.getInt("limit"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun browsesAnEmptyLibraryPlaylistByLibraryId() = runBlocking {
+        respond("[]")
+        assertTrue(api.playlistTracks(MusicItem("library://playlist/12", "Empty", kind = "playlist")).isEmpty())
+        val request = args("music/playlists/playlist_tracks")
+        assertEquals("12", request.getString("item_id"))
+        assertEquals("library", request.getString("provider_instance_id_or_domain"))
+    }
+
+    @Test
+    fun rejectsMalformedPlaylistUrisBeforeRequestingTracks() {
+        for (uri in listOf("library://playlist/", "library://album/1", "://playlist/2")) {
+            assertThrows(MusicError::class.java) {
+                runBlocking { api.playlistTracks(MusicItem(uri, "Invalid", kind = "playlist")) }
+            }
+        }
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
     fun addsByUriAndRemovesByLibraryId() = runBlocking {
         val album = MusicItem("library://album/42", "Afterglow", kind = "album")
         respond("null")
