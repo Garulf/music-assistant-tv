@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.BitmapImage
 import coil3.compose.AsyncImagePainter
@@ -37,7 +38,7 @@ import coil3.request.allowHardware
 import kotlinx.coroutines.delay
 
 @Composable
-fun NowPlaying(model: MusicModel, item: MusicItem) {
+fun NowPlaying(model: MusicModel, item: MusicItem, top: Dp) {
     val play = remember { FocusRequester() }
     val volumeOrQueue = remember { FocusRequester() }
     InitialFocus(play)
@@ -73,23 +74,24 @@ fun NowPlaying(model: MusicModel, item: MusicItem) {
         },
     ) {
         AmbientArt(item.image)
-        Row(Modifier.fillMaxWidth().padding(horizontal = Edge, vertical = 17.dp)
+        Row(Modifier.fillMaxWidth().padding(horizontal = Edge).padding(top = top + 4.dp)
             .graphicsLayer { alpha = opacity }, verticalAlignment = Alignment.CenterVertically) {
             KeyButton("Close player", model::back, Modifier.size(41.dp), base = Frost) {
                 Symbol(Glyph.DOWN, 18.dp)
             }
             Spacer(Modifier.width(12.dp))
-            Label("Now Playing", 16, Color.White, FontWeight.SemiBold)
-            Spacer(Modifier.weight(1f))
+            val heading = if (model.panel == null) "Now Playing"
+                else listOf(item.title, item.subtitle).filter { it.isNotBlank() }.joinToString("  ·  ")
+            Label(heading, 16, Color.White, FontWeight.SemiBold, Modifier.weight(1f))
             PlayerSelector(model)
         }
         Row(
-            Modifier.fillMaxSize().padding(start = 58.dp, end = 67.dp, top = 60.dp,
+            Modifier.fillMaxSize().padding(start = 58.dp, end = 67.dp, top = top + 45.dp,
                 bottom = if (hasQueue) 129.dp else 40.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(340.dp), contentAlignment = Alignment.Center) {
-                Cover(item, Modifier.size(artwork).shadow(30.dp, RoundedCornerShape(16.dp)), 16.dp)
+                Cover(item, Modifier.widthIn(max = artwork).aspectRatio(1f).shadow(30.dp, RoundedCornerShape(16.dp)), 16.dp)
             }
             Spacer(Modifier.width(39.dp))
             Column(Modifier.weight(1f)) {
@@ -216,17 +218,24 @@ private fun recordColors(bitmap: Bitmap, index: Int?): List<Color> {
 }
 
 @Composable
-fun Timeline(model: MusicModel, cinema: Boolean = false) {
-    val state = model.playback
+internal fun elapsedSeconds(state: Playback): Int {
     val duration = state.current?.duration ?: 0
     var elapsed by remember(state) { mutableIntStateOf(state.elapsed) }
-    var focused by remember { mutableStateOf(false) }
     LaunchedEffect(state) {
         while (state.playing && (duration == 0 || elapsed < duration)) {
             delay(1000)
             elapsed++
         }
     }
+    return elapsed
+}
+
+@Composable
+fun Timeline(model: MusicModel, cinema: Boolean = false) {
+    val state = model.playback
+    val duration = state.current?.duration ?: 0
+    val elapsed = elapsedSeconds(state)
+    var focused by remember { mutableStateOf(false) }
     val input = if (duration <= 0) Modifier else Modifier
         .onFocusChanged { focused = it.isFocused }
         .onPreviewKeyEvent {

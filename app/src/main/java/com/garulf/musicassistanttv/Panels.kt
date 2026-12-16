@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -31,7 +32,7 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import com.garulf.musicassistanttv.speaker.TvSpeaker
 
 @Composable
-fun Panels(model: MusicModel) {
+fun Panels(model: MusicModel, headerBottom: Dp) {
     val panel = model.panel ?: return
     val server = panel == Panel.Server
     val activity = LocalActivity.current
@@ -45,7 +46,7 @@ fun Panels(model: MusicModel) {
         val start = remember(panel) { FocusRequester() }
         InitialFocus(start, panel)
         Column(
-            Modifier.imePadding().padding(vertical = 22.dp)
+            Modifier.imePadding().padding(top = headerBottom, bottom = 22.dp)
                 .width(if (panel == Panel.Outputs || panel is Panel.Actions) 414.dp else 516.dp)
                 .background(Surface, RoundedCornerShape(23.dp))
                 .verticalScroll(rememberScrollState()).padding(25.dp),

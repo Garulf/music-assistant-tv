@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -36,13 +37,14 @@ val MusicModel.shelves get() = buildList {
 }
 
 @Composable
-fun Discover(model: MusicModel) {
+fun Discover(model: MusicModel, top: Dp) {
     val rows = model.shelves
     if (rows.isEmpty()) {
         EmptyCatalog(model, "Your music will appear here when you add it to your library.", Modifier.fillMaxSize())
         return
     }
     val initial = remember { FocusRequester() }
+    val compact = ((top - 12.dp) / 45.dp).coerceIn(0f, 1f)
     val returnTo = model.lastPlaylistUri
     val firstShelf = rows.indexOfFirst { shelf -> shelf.items.any { it.uri == returnTo } }.coerceAtLeast(0)
     InitialFocus(initial)
@@ -50,7 +52,7 @@ fun Discover(model: MusicModel) {
         Modifier.fillMaxSize(),
         state = rememberLazyListState(firstShelf),
         contentPadding = PaddingValues(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp - 9.dp * compact),
     ) {
         itemsIndexed(rows, key = { index, shelf -> "$index:${shelf.title}" }) { index, shelf ->
             val group = remember { BringIntoViewRequester() }
@@ -71,8 +73,8 @@ fun Discover(model: MusicModel) {
                     itemsIndexed(shelf.items) { position, item ->
                         val start = if (index == firstShelf && position == firstItem) Modifier.focusRequester(initial) else Modifier
                         val choose = { model.openItem(item) }
-                        if (featured) PlaylistTile(item, choose, start.width(291.dp))
-                        else ArtworkTile(item, choose, start.width(141.dp))
+                        if (featured) PlaylistTile(item, choose, start.width(291.dp).height(151.dp - 19.dp * compact))
+                        else ArtworkTile(item, choose, start.width(141.dp - 19.dp * compact))
                     }
                 }
             }
@@ -85,7 +87,7 @@ private fun PlaylistTile(item: MusicItem, onClick: () -> Unit, modifier: Modifie
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(150))
     Box(
-        modifier.height(151.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+        modifier.graphicsLayer { scaleX = scale; scaleY = scale }
             .border(2.5.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(14.dp))
             .padding(4.dp).clip(RoundedCornerShape(10.dp))
             .onFocusChanged { focused = it.isFocused }

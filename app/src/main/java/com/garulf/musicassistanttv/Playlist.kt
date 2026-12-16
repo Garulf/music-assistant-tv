@@ -27,15 +27,14 @@ fun Playlist(model: MusicModel) {
             Spacer(Modifier.height(16.dp))
             Label("PLAYLIST", 11, Blush, FontWeight.Bold, spacing = 1.5f)
             Label(item.title, 24, weight = FontWeight.Bold, spacing = -.6f)
-            if (item.subtitle.isNotBlank()) Label(item.subtitle, 14, Muted)
+            val count = tracks?.let { if (it.size == 1) "1 track" else "${it.size} tracks" }
+            if (item.subtitle.isNotBlank() && item.subtitle != count) Label(item.subtitle, 14, Muted)
             if (tracks != null) {
-                val count = if (tracks.size == 1) "1 track" else "${tracks.size} tracks"
                 val duration = remember(tracks) {
                     if (tracks.isNotEmpty() && tracks.all { it.duration > 0 }) timeLabel(tracks.sumOf { it.duration })
                     else null
                 }
-                val details = listOfNotNull(count.takeUnless { it == item.subtitle }, duration)
-                if (details.isNotEmpty()) Label(details.joinToString("  ·  "), 14, Muted)
+                Label(listOfNotNull(count, duration).joinToString("  ·  "), 14, Muted)
             }
         }
         Column(Modifier.weight(1f)) {

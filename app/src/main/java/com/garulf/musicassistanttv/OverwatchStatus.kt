@@ -1,14 +1,23 @@
 package com.garulf.musicassistanttv
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.annotation.MainThread
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val OVERWATCH = "com.garulf.overwatch"
 
 private data class TrackLabel(val title: String, val artist: String)
 private data class Screen(val name: String, val track: TrackLabel?)
@@ -23,9 +32,25 @@ internal object OverwatchStatus {
     private var localTrack: TrackLabel? = null
     private var last = Status("background", false, null)
     private var heartbeat: Job? = null
+    var barHeightPx by mutableIntStateOf(-1)
+        private set
+
+    private val measurement = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (resultCode >= 0) barHeightPx = resultCode
+        }
+    }
 
     @MainThread
     suspend fun observe(context: Context, model: MusicModel) {
+        val installed = withContext(Dispatchers.IO) {
+            try {
+                context.packageManager.getApplicationInfo(OVERWATCH, 0).enabled
+            } catch (_: PackageManager.NameNotFoundException) {
+                false
+            }
+        }
+        barHeightPx = if (installed) -1 else 0
         try {
             snapshotFlow {
                 val state = model.playback
@@ -58,7 +83,7 @@ internal object OverwatchStatus {
         heartbeat = scope.launch {
             do {
                 val intent = Intent("com.garulf.musicassistanttv.action.STATUS")
-                    .setPackage("com.garulf.overwatch")
+                    .setPackage(OVERWATCH)
                     .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY)
                     .putExtra("screen", status.screen)
                     .putExtra("local_playing", status.localPlaying)
@@ -66,7 +91,8 @@ internal object OverwatchStatus {
                 status.track?.let {
                     intent.putExtra("title", it.title).putExtra("artist", it.artist)
                 }
-                app.sendBroadcast(intent)
+                if (status.screen == "background") app.sendBroadcast(intent)
+                else app.sendOrderedBroadcast(intent, null, measurement, null, -1, null, null)
                 if (status.screen == "background" && !status.localPlaying) break
                 delay(5_000)
             } while (true)

@@ -1,6 +1,9 @@
 package com.garulf.musicassistanttv
 
 import android.graphics.Bitmap
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
@@ -8,6 +11,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +25,63 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TvNavigationTest {
     @get:Rule val screen = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun measuredHeightUsesScreenPixelsAcrossDisplayDensities() {
+        assertEquals(30f, statusBarClearance(1080, 2f, 2f, 60), .01f)
+        assertEquals(24f, statusBarClearance(2160, 3f, 4f, 96), .01f)
+        assertEquals(6f, statusBarClearance(1080, 2f, 2f, 0), .01f)
+        assertEquals(56.7f, statusBarClearance(1080, 2f, 2f, -1), .01f)
+    }
+
+    @Test
+    fun playbackStaysAboveTheContentAndBelowOverwatchOnEveryPage() {
+        awaitPreview()
+        screen.waitUntil { OverwatchStatus.barHeightPx == 0 }
+        val launcher = PackageInfo().apply {
+            packageName = "com.garulf.overwatch"
+            applicationInfo = ApplicationInfo().also {
+                it.packageName = packageName
+                it.enabled = true
+            }
+        }
+        shadowOf(screen.activity.packageManager).installPackage(launcher)
+        assertTrue(screen.activity.packageManager.getApplicationInfo(launcher.packageName, 0).enabled)
+        screen.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        screen.waitForIdle()
+        screen.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        screen.waitUntil(5_000) { OverwatchStatus.barHeightPx == -1 }
+        screen.mainClock.advanceTimeBy(1000)
+        screenshot("legacy-bar")
+        val bar = screen.onNodeWithContentDescription("Now playing")
+        val clearance = 1080f * .05f + 30f * 2f * 1.1f * .9f
+        fun checkHeader() {
+            bar.assertIsDisplayed().assert(hasText("Beyond the Tide") and hasText("Mira Vale"))
+            for (name in listOf("Connect server", "Home", "Now playing", "Choose player", "Settings")) {
+                val bounds = screen.onNodeWithContentDescription(name).fetchSemanticsNode().boundsInRoot
+                assertTrue("$name overlapped the status bar", bounds.top >= clearance)
+            }
+        }
+        checkHeader()
+        screen.onNodeWithText("After Hours").performClick()
+        checkHeader()
+        for (page in listOf("Library", "Search", "Queue")) {
+            screen.onNodeWithContentDescription(page).performClick()
+            checkHeader()
+        }
+        screen.onNodeWithContentDescription("Settings").performClick()
+        bar.assertIsDisplayed()
+        screen.onNodeWithContentDescription("Music Assistant server").assertIsFocused().performClick()
+        screen.onNodeWithContentDescription("Cancel").performClick()
+        screen.onNode(isDialog()).assertDoesNotExist()
+        screen.onNodeWithContentDescription("Home").performClick()
+        screen.onNode(isFocused()).performKeyInput { pressKey(Key.MediaNext) }
+        bar.assert(hasText("Slow Drift") and hasText("Iris & June"))
+        screen.onNode(isFocused()).performKeyInput { pressKey(Key.MediaPause) }
+        bar.assert(hasStateDescription("Paused")).performClick()
+        screen.onNodeWithContentDescription("Play").assertIsFocused()
+        assertTrue(screen.onNodeWithContentDescription("Close player").fetchSemanticsNode().boundsInRoot.top >= clearance)
+    }
 
     @Test
     fun onlyTheFullPlayerRequestsAHiddenStatusBarAndPreviewTitlesStayPrivate() {
@@ -44,7 +105,7 @@ class TvNavigationTest {
         assertScreen("player")
         screen.onNodeWithContentDescription("Close player").performClick()
         assertScreen("browse")
-        screen.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        screen.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         assertScreen("background")
     }
 
@@ -150,7 +211,7 @@ class TvNavigationTest {
         screen.onNodeWithContentDescription("Pause").performClick()
         screen.onNodeWithContentDescription("Play").assertIsFocused()
         screen.onNodeWithContentDescription("Close player").performClick()
-        screen.onNodeWithText("Beyond the Tide").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Options for Beyond the Tide").assertIsDisplayed()
     }
 
     @Test

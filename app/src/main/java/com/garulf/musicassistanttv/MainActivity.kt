@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
@@ -24,6 +25,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -66,6 +69,15 @@ private fun handleRemote(model: MusicModel, event: KeyEvent): Boolean {
 
 val LocalRecords = staticCompositionLocalOf<ImageBitmap?> { null }
 val LocalMixes = staticCompositionLocalOf<ImageBitmap?> { null }
+private val HeaderHeight = 66.dp
+
+internal fun statusBarClearance(heightPx: Int, systemDensity: Float, tvDensity: Float, measuredPx: Int): Float {
+    // Overwatch uses Android density, up to 110% UI scale and a 90% centered picture.
+    val strip = 30 * systemDensity * 1.1f
+    val maximum = maxOf(strip, heightPx * .05f + strip * .9f)
+    val clearance = if (measuredPx < 0) maximum else measuredPx.toFloat().coerceAtMost(maximum + 2f)
+    return (clearance / tvDensity).coerceAtLeast(6f)
+}
 
 @Composable
 fun MusicApp(model: MusicModel) {
@@ -79,6 +91,9 @@ fun MusicApp(model: MusicModel) {
                 .onPreviewKeyEvent { handleRemote(model, it.nativeKeyEvent) },
         ) {
             val density = Density(constraints.maxWidth / 960f, LocalDensity.current.fontScale.coerceIn(.95f, 1.08f))
+            val measured = OverwatchStatus.barHeightPx
+            val safeTop = statusBarClearance(constraints.maxHeight, LocalDensity.current.density, density.density, measured)
+            val top by animateDpAsState(safeTop.dp)
             CompositionLocalProvider(
                 LocalDensity provides density, LocalContentColor provides Color.White,
                 LocalRecords provides if (model.preview) ImageBitmap.imageResource(R.drawable.records) else null,
@@ -87,21 +102,21 @@ fun MusicApp(model: MusicModel) {
                 Box(Modifier.fillMaxSize()) {
                     val current = model.playback.current
                     if (model.ready && model.fullPlayer && current != null) {
-                        NowPlaying(model, current)
+                        NowPlaying(model, current, if (measured >= 0 && model.panel == null) 13.dp else top)
                     } else if (model.ready) {
                         Backdrop()
-                        Column(Modifier.fillMaxSize()) {
+                        Column(Modifier.fillMaxSize().padding(top = top)) {
                             Navigation(model)
                             when {
                                 model.playlist != null -> Playlist(model)
-                                model.page == Page.HOME -> Discover(model)
+                                model.page == Page.HOME -> Discover(model, top)
                                 else -> Browser(model)
                             }
                         }
                     } else {
                         Label("Connecting to Music Assistant…", 19, modifier = Modifier.align(Alignment.Center))
                     }
-                    Panels(model)
+                    Panels(model, top + HeaderHeight)
                     if (model.panel == null) {
                         (model.notice ?: model.playbackError)?.let {
                             Label(it, 14, Ink, FontWeight.Bold, Modifier.align(Alignment.BottomCenter)
@@ -135,7 +150,7 @@ private fun Navigation(model: MusicModel) {
     val empty = model.page == Page.HOME && model.playlist == null && model.shelves.isEmpty()
     if (empty && model.panel == null) InitialFocus(home)
     Row(
-        Modifier.fillMaxWidth().height(73.dp).padding(horizontal = Edge - 9.dp).focusGroup(),
+        Modifier.fillMaxWidth().height(HeaderHeight).padding(horizontal = Edge - 9.dp).focusGroup(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         KeyButton(if (model.preview) "Connect server" else "Music Assistant",
@@ -150,24 +165,19 @@ private fun Navigation(model: MusicModel) {
             }
             Spacer(Modifier.width(9.dp))
         }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(21.dp))
         Page.entries.forEach { page ->
             KeyButton(page.label, { model.navigate(page) },
                 Modifier.height(40.dp).then(if (page == Page.HOME) Modifier.focusRequester(home) else Modifier),
                 selected = model.page == page, tint = Muted) {
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(11.dp))
                 Label(page.label, 15, weight = FontWeight.SemiBold, spacing = -.2f)
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(11.dp))
             }
         }
-        KeyButton("Now playing", model::openPlayer, Modifier.height(40.dp)) {
-            Spacer(Modifier.width(13.dp))
-            Symbol(Glyph.WAVE, 15.dp, if (model.playback.playing) Accent else Muted)
-            Spacer(Modifier.width(6.dp))
-            Label("Now Playing", 15, weight = FontWeight.SemiBold, spacing = -.25f)
-            Spacer(Modifier.width(13.dp))
+        Box(Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            MiniPlayer(model)
         }
-        Spacer(Modifier.weight(1f))
         PlayerSelector(model)
         Box {
             KeyButton("Settings", { model.panel = Panel.Settings }, Modifier.size(42.dp)) {
@@ -176,6 +186,40 @@ private fun Navigation(model: MusicModel) {
             if (update.version != null) Box(Modifier.align(Alignment.TopEnd).padding(5.dp)
                 .size(7.dp).background(Accent, CircleShape))
         }
+    }
+}
+
+@Composable
+private fun MiniPlayer(model: MusicModel) {
+    val state = model.playback
+    val track = state.current
+    if (track == null) {
+        Label("Nothing playing", 14, Muted)
+        return
+    }
+    KeyButton("Now playing", model::openPlayer,
+        Modifier.widthIn(max = 260.dp).fillMaxWidth().height(56.dp)
+            .semantics { stateDescription = if (state.playing) "Playing" else "Paused" },
+        base = Color.White.copy(.09f), radius = 13.dp,
+    ) {
+        Spacer(Modifier.width(6.dp))
+        Cover(track, Modifier.size(40.dp), 8.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Label(track.title, 14, weight = FontWeight.Bold, spacing = -.25f)
+            Label(track.subtitle.ifBlank { track.album.ifBlank { if (state.playing) "Playing" else "Paused" } },
+                12, LocalContentColor.current.copy(.78f))
+            if (track.duration > 0) {
+                val progress = (elapsedSeconds(state).toFloat() / track.duration).coerceIn(0f, 1f)
+                Spacer(Modifier.height(3.dp))
+                Box(Modifier.fillMaxWidth().height(2.dp).background(LocalContentColor.current.copy(.21f), CircleShape)) {
+                    Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Accent, CircleShape))
+                }
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        if (state.playing) Symbol(Glyph.WAVE, 18.dp, Accent) else Symbol(Glyph.PAUSE, 16.dp)
+        Spacer(Modifier.width(12.dp))
     }
 }
 
