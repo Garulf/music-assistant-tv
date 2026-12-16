@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.0](https://github.com/Garulf/music-assistant-tv/compare/v0.2.0...v0.3.0) (2026-12-16)
+
+
+### Features
+
+* browse playlists and choose individual tracks with the TV remote ([05e77d2](https://github.com/Garulf/music-assistant-tv/commit/05e77d2bd9b562540686f37bf2bcc273ed698391))
+* load playlist tracks in order without changing the queue ([0207232](https://github.com/Garulf/music-assistant-tv/commit/0207232a28151bd6a48f2487d4b26d160db56eb5))
+* share playback and full-screen state with the Overwatch status bar ([8c43a93](https://github.com/Garulf/music-assistant-tv/commit/8c43a93a2529f481a391743b2f6e0236113127ee))
+* show the current track across TV screens and clear the Overwatch bar ([0d03ce1](https://github.com/Garulf/music-assistant-tv/commit/0d03ce150f31acc03eab1e51b1e6614273ff4e97))
+
 ## [0.2.0](https://github.com/Garulf/music-assistant-tv/compare/v0.1.0...v0.2.0) (2026-12-15)
 
 
