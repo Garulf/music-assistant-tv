@@ -52,12 +52,13 @@ class TvNavigationTest {
         screen.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         screen.waitUntil(5_000) { OverwatchStatus.barHeightPx == -1 }
         screen.mainClock.advanceTimeBy(1000)
-        screenshot("legacy-bar")
+        screen.screenshot("legacy-bar")
         val bar = screen.onNodeWithContentDescription("Now playing")
         val clearance = 1080f * .05f + 30f * 2f * 1.1f * .9f
         fun checkHeader() {
-            bar.assertIsDisplayed().assert(hasText("Beyond the Tide") and hasText("Mira Vale"))
-            for (name in listOf("Connect server", "Home", "Now playing", "Choose player", "Settings")) {
+            bar.assertIsDisplayed().assert(hasText("Beyond the Tide") and hasText("Mira Vale") and hasText("Living Room"))
+            screen.onNodeWithContentDescription("Choose player").assertDoesNotExist()
+            for (name in listOf("Connect server", "Home", "Now playing", "Settings")) {
                 val bounds = screen.onNodeWithContentDescription(name).fetchSemanticsNode().boundsInRoot
                 assertTrue("$name overlapped the status bar", bounds.top >= clearance)
             }
@@ -113,7 +114,7 @@ class TvNavigationTest {
     fun remoteMovesFocusAndControlsPlayback() {
         awaitPreview()
         val pause = screen.onNodeWithContentDescription("Pause")
-        screenshot("home")
+        screen.screenshot("home")
         screen.onNodeWithText("After Hours").assertIsFocused()
         screen.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionRight) }
         screen.onNodeWithText("Coastal Drive").assertIsFocused()
@@ -121,7 +122,7 @@ class TvNavigationTest {
         screen.onNode(isFocused()).assertHasClickAction()
         screen.onNodeWithContentDescription("Now playing").performClick()
         screen.onNodeWithText("Now Playing").assertIsDisplayed()
-        screenshot("player")
+        screen.screenshot("player")
         pause.assertIsFocused()
         pause.performKeyInput { pressKey(Key.DirectionCenter) }
         screen.onNodeWithContentDescription("Play").assertIsFocused()
@@ -138,14 +139,14 @@ class TvNavigationTest {
         awaitPreview()
         screen.onNodeWithContentDescription("Library").performClick()
         screen.onNodeWithText("Afterglow").assertIsDisplayed()
-        screenshot("library")
+        screen.screenshot("library")
         screen.onNodeWithText("Form").assertIsFocused()
         screen.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionCenter) }
         screen.onNodeWithContentDescription("Play now").assertIsFocused()
         screen.onNodeWithContentDescription("Add to queue").performClick()
         screen.onNodeWithContentDescription("Queue").performClick()
         screen.onNodeWithText("10 tracks").assertIsDisplayed()
-        screenshot("queue")
+        screen.screenshot("queue")
         screen.runOnUiThread { screen.activity.onBackPressedDispatcher.onBackPressed() }
         screen.onNodeWithText("Your Playlists").assertIsDisplayed()
         screen.onNode(isFocused()).assertHasClickAction()
@@ -154,9 +155,17 @@ class TvNavigationTest {
     @Test
     fun changingPlayerThenSearchingPlaysOnSelectedOutput() {
         awaitPreview()
-        screen.onNodeWithContentDescription("Choose player").performClick()
+        screen.onNodeWithContentDescription("Now playing").performClick()
+        screen.onNodeWithContentDescription("Pause").performKeyInput {
+            pressKey(Key.DirectionUp)
+            pressKey(Key.DirectionUp)
+        }
+        screen.onNodeWithContentDescription("Choose player").assertIsFocused()
+            .performKeyInput { pressKey(Key.DirectionCenter) }
         screen.onNodeWithContentDescription("Office").performClick()
-        screen.onNodeWithText("Office").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Choose player").assert(hasText("Office"))
+        screen.onNodeWithContentDescription("Close player").performClick()
+        screen.onNodeWithContentDescription("Now playing").assert(hasText("Office") and hasStateDescription("Paused"))
         screen.onNodeWithContentDescription("Search").performClick()
         screen.onNode(hasSetTextAction()).performTextInput("tide")
         screen.mainClock.advanceTimeBy(500)
@@ -244,7 +253,7 @@ class TvNavigationTest {
         awaitPreview()
         screen.onNodeWithContentDescription("Now playing").performClick()
         screen.mainClock.advanceTimeBy(9100)
-        screenshot("listening")
+        screen.screenshot("listening")
         screen.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionRight) }
         screen.onNodeWithContentDescription("Pause").assertIsFocused()
         screen.onNodeWithContentDescription("Queue").performClick()
@@ -275,7 +284,7 @@ class TvNavigationTest {
         screen.onNodeWithContentDescription("Queue item 1, Beyond the Tide").assertIsFocused()
             .performKeyInput { pressKey(Key.DirectionRight) }
         screen.onNodeWithContentDescription("Queue item 2, Slow Drift").assertIsFocused()
-        screenshot("covers")
+        screen.screenshot("covers")
         screen.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionCenter) }
         screen.onNodeWithText("Slow Drift").assertIsDisplayed()
         screen.onNodeWithContentDescription("Pause").assertIsFocused()
@@ -296,11 +305,11 @@ class TvNavigationTest {
         screen.waitUntil(15_000) { screen.onAllNodesWithText("Preview mode").fetchSemanticsNodes().isNotEmpty() }
         screen.waitForIdle()
     }
+}
 
-    private fun screenshot(name: String) {
-        val bitmap = screen.onRoot().captureToImage().asAndroidBitmap()
-        val file = File("build/reports/tv/$name.png")
-        file.parentFile?.mkdirs()
-        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
+internal fun SemanticsNodeInteractionsProvider.screenshot(name: String) {
+    val bitmap = onRoot().captureToImage().asAndroidBitmap()
+    val file = File("build/reports/tv/$name.png")
+    file.parentFile?.mkdirs()
+    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
 }

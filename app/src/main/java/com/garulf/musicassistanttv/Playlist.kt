@@ -42,8 +42,7 @@ fun Playlist(model: MusicModel) {
                 Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Edge - 3.dp).focusGroup(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val player = model.player
-                if (player == null) {
+                if (model.player == null) {
                     Pill("Choose player", { model.panel = Panel.Outputs }, Modifier.focusRequester(start), base = Frost)
                 } else {
                     Pill("Play now", { model.play(item, false) }, Modifier.focusRequester(start),
@@ -51,8 +50,6 @@ fun Playlist(model: MusicModel) {
                     Pill("Add to queue", { model.play(item, true) }, base = Frost, icon = Glyph.PLUS)
                 }
                 FavoriteButton(model, item)
-                Spacer(Modifier.weight(1f))
-                if (player != null) Label("On ${player.name}", 13, Muted)
             }
             if (!tracks.isNullOrEmpty()) {
                 CatalogList(model, track, initialTrack.coerceAtLeast(0))

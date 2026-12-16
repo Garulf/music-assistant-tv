@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -165,20 +166,19 @@ private fun Navigation(model: MusicModel) {
             }
             Spacer(Modifier.width(9.dp))
         }
-        Spacer(Modifier.width(21.dp))
+        Spacer(Modifier.weight(1f))
         Page.entries.forEach { page ->
             KeyButton(page.label, { model.navigate(page) },
                 Modifier.height(40.dp).then(if (page == Page.HOME) Modifier.focusRequester(home) else Modifier),
                 selected = model.page == page, tint = Muted) {
-                Spacer(Modifier.width(11.dp))
+                Spacer(Modifier.width(13.dp))
                 Label(page.label, 15, weight = FontWeight.SemiBold, spacing = -.2f)
-                Spacer(Modifier.width(11.dp))
+                Spacer(Modifier.width(13.dp))
             }
         }
-        Box(Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-            MiniPlayer(model)
-        }
-        PlayerSelector(model)
+        Spacer(Modifier.weight(1f))
+        MiniPlayer(model)
+        Spacer(Modifier.width(12.dp))
         Box {
             KeyButton("Settings", { model.panel = Panel.Settings }, Modifier.size(42.dp)) {
                 Symbol(Glyph.SETTINGS, 20.dp)
@@ -193,44 +193,67 @@ private fun Navigation(model: MusicModel) {
 private fun MiniPlayer(model: MusicModel) {
     val state = model.playback
     val track = state.current
-    if (track == null) {
-        Label("Nothing playing", 14, Muted)
-        return
+    val speaker = model.player?.name ?: "Choose speaker"
+    val status = when {
+        track == null -> "Nothing playing"
+        state.playing -> "Playing"
+        else -> "Paused"
     }
-    KeyButton("Now playing", model::openPlayer,
-        Modifier.widthIn(max = 260.dp).fillMaxWidth().height(56.dp)
-            .semantics { stateDescription = if (state.playing) "Playing" else "Paused" },
-        base = Color.White.copy(.09f), radius = 13.dp,
+    KeyButton(
+        if (track == null) "Choose player" else "Now playing", model::openPlayer,
+        Modifier.width(318.dp).height(56.dp).semantics { stateDescription = status },
+        base = Color.White.copy(.085f), radius = 14.dp,
     ) {
         Spacer(Modifier.width(6.dp))
-        Cover(track, Modifier.size(40.dp), 8.dp)
-        Spacer(Modifier.width(10.dp))
+        if (track == null) {
+            Box(Modifier.size(40.dp).background(Accent.copy(.16f), RoundedCornerShape(9.dp)),
+                contentAlignment = Alignment.Center) {
+                Symbol(Glyph.SPEAKER, 23.dp)
+            }
+        } else {
+            Cover(track, Modifier.size(40.dp), 9.dp)
+        }
+        Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
-            Label(track.title, 14, weight = FontWeight.Bold, spacing = -.25f)
-            Label(track.subtitle.ifBlank { track.album.ifBlank { if (state.playing) "Playing" else "Paused" } },
-                12, LocalContentColor.current.copy(.78f))
-            if (track.duration > 0) {
-                val progress = (elapsedSeconds(state).toFloat() / track.duration).coerceIn(0f, 1f)
-                Spacer(Modifier.height(3.dp))
-                Box(Modifier.fillMaxWidth().height(2.dp).background(LocalContentColor.current.copy(.21f), CircleShape)) {
-                    Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Accent, CircleShape))
-                }
+            if (track == null) {
+                Label(speaker, 15, weight = FontWeight.SemiBold)
+                Label("Nothing playing", 12, LocalContentColor.current.copy(.74f))
+            } else {
+                Label(track.title, 15, weight = FontWeight.Bold, spacing = -.25f)
+                TrackDetails(track, speaker)
+                if (track.duration > 0) TrackProgress(state, track.duration)
             }
         }
-        Spacer(Modifier.width(10.dp))
-        if (state.playing) Symbol(Glyph.WAVE, 18.dp, Accent) else Symbol(Glyph.PAUSE, 16.dp)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(13.dp))
+        when {
+            track == null -> Symbol(Glyph.DOWN, 16.dp)
+            state.playing -> Symbol(Glyph.WAVE, 17.dp, Accent)
+            else -> Symbol(Glyph.PAUSE, 17.dp)
+        }
+        Spacer(Modifier.width(14.dp))
     }
 }
 
 @Composable
-fun PlayerSelector(model: MusicModel, modifier: Modifier = Modifier) {
-    KeyButton("Choose player", { model.panel = Panel.Outputs }, modifier.height(40.dp), base = Frost) {
-        Spacer(Modifier.width(12.dp))
-        Symbol(Glyph.SPEAKER, 16.dp)
-        Label(model.player?.name ?: "Players", 13, modifier = Modifier
-            .widthIn(max = 110.dp).padding(horizontal = 7.dp))
-        Symbol(Glyph.DOWN, 11.dp)
-        Spacer(Modifier.width(11.dp))
+private fun TrackDetails(track: MusicItem, speaker: String) {
+    val artist = track.subtitle.ifBlank { track.album }
+    val color = LocalContentColor.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (artist.isNotBlank()) {
+            Label(artist, 12, color.copy(.74f), modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(10.dp))
+        }
+        Symbol(Glyph.SPEAKER, 13.dp, color.copy(.86f))
+        Spacer(Modifier.width(4.dp))
+        Label(speaker, 12, color.copy(.9f), modifier = if (artist.isBlank()) Modifier else Modifier.widthIn(max = 116.dp))
+    }
+}
+
+@Composable
+private fun TrackProgress(state: Playback, duration: Int) {
+    val fraction = (elapsedSeconds(state).toFloat() / duration).coerceIn(0f, 1f)
+    Spacer(Modifier.height(3.dp))
+    Box(Modifier.fillMaxWidth().height(2.dp).background(LocalContentColor.current.copy(.18f), CircleShape)) {
+        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(Accent, CircleShape))
     }
 }

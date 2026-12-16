@@ -95,7 +95,12 @@ private fun Actions(model: MusicModel, item: MusicItem, start: FocusRequester) {
 @Composable
 private fun Outputs(model: MusicModel, start: FocusRequester) {
     val speaker by TvSpeaker.state.collectAsState()
-    Label("Choose player", 24, Color.White, FontWeight.Bold)
+    var switching by remember { mutableStateOf<Player?>(null) }
+    LaunchedEffect(switching) {
+        switching?.let { model.choose(it) }
+        switching = null
+    }
+    Label(switching?.let { "Switching to ${it.name}…" } ?: "Choose player", 24, Color.White, FontWeight.Bold)
     if (!model.preview && speaker.enabled && !speaker.connected) {
         Text(speaker.message, color = Soft, fontSize = 14.sp)
     } else if (model.outputs.isEmpty()) {
@@ -104,7 +109,7 @@ private fun Outputs(model: MusicModel, start: FocusRequester) {
     model.outputs.forEach { device ->
         val selected = model.player == device
         val initial = selected || (model.player == null && device == model.outputs.first())
-        KeyButton(device.name, { model.choose(device) },
+        KeyButton(device.name, { switching = device },
             Modifier.fillMaxWidth().height(48.dp).then(if (initial) Modifier.focusRequester(start) else Modifier),
             selected = selected, base = Frost, radius = 7.dp) {
             Spacer(Modifier.width(12.dp))

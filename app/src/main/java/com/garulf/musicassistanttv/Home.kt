@@ -83,7 +83,14 @@ fun NowPlaying(model: MusicModel, item: MusicItem, top: Dp) {
             val heading = if (model.panel == null) "Now Playing"
                 else listOf(item.title, item.subtitle).filter { it.isNotBlank() }.joinToString("  ·  ")
             Label(heading, 16, Color.White, FontWeight.SemiBold, Modifier.weight(1f))
-            PlayerSelector(model)
+            KeyButton("Choose player", { model.panel = Panel.Outputs }, Modifier.height(42.dp), base = Frost) {
+                Spacer(Modifier.width(14.dp))
+                Symbol(Glyph.SPEAKER, 18.dp)
+                Label(model.player?.name ?: "Choose speaker", 14, weight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 8.dp).widthIn(max = 240.dp))
+                Symbol(Glyph.DOWN, 13.dp)
+                Spacer(Modifier.width(13.dp))
+            }
         }
         Row(
             Modifier.fillMaxSize().padding(start = 58.dp, end = 67.dp, top = top + 45.dp,

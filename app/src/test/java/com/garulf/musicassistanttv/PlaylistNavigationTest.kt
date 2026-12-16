@@ -1,11 +1,8 @@
 package com.garulf.musicassistanttv
 
-import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import java.io.File
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,10 +27,7 @@ class PlaylistNavigationTest {
         screen.onNodeWithContentDescription("Options for Open Road").assertIsFocused()
         press(Key.DirectionDown)
         screen.onNodeWithContentDescription("Options for Late Session").assertIsFocused()
-        val file = File("build/reports/tv/playlist.png")
-        file.parentFile?.mkdirs()
-        val bitmap = screen.onRoot().captureToImage().asAndroidBitmap()
-        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        screen.screenshot("playlist")
         press(Key.DirectionCenter)
         screen.onNode(hasContentDescription("Play now") and isFocused()).performClick()
         screen.onNodeWithContentDescription("Queue item 1, Late Session").assertIsSelected()

@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -36,10 +37,15 @@ sealed interface Panel {
 
 private const val PAGE_SIZE = 48
 
-class MusicModel(app: Application) : AndroidViewModel(app) {
+class MusicModel internal constructor(
+    app: Application,
+    private val previewLibrary: () -> MusicService,
+) : AndroidViewModel(app) {
+    constructor(app: Application) : this(app, { PreviewLibrary() })
+
     val updater = TvUpdater(app, viewModelScope)
     private val store = ConnectionStore(app)
-    private var service: MusicService = PreviewLibrary()
+    private lateinit var service: MusicService
     private var preferredId by mutableStateOf<String?>(null)
     private val commandLock = Mutex()
     private val changedFavorites = mutableMapOf<String, Boolean>()
@@ -124,7 +130,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         val connection = withContext(Dispatchers.IO) { store.load() }
         saved = connection != null
         if (connection == null) {
-            activate(PreviewLibrary(), null)
+            activate(previewLibrary(), null)
         } else {
             server = connection.url
             activate(MusicAssistant(connection.url, connection.token), connection)
@@ -140,7 +146,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         withContext(Dispatchers.IO) { store.clear() }
         TvSpeaker.stop(getApplication())
         saved = false
-        activate(PreviewLibrary(), null)
+        activate(previewLibrary(), null)
     }
 
     private fun changeServer(block: suspend () -> Unit) {
@@ -195,30 +201,34 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         connectionError = null
     }
 
-    fun choose(player: Player) {
-        panel = null
-        if (page == Page.QUEUE) {
-            catalogJob?.cancel()
-            catalog = emptyList()
-            loading = true
-        }
-        preferredId = player.id
-        playback = Playback(player.id)
-        viewModelScope.launch {
-            if (!preview) {
-                try {
-                    withContext(Dispatchers.IO) { store.select(player.id) }
-                } catch (e: Exception) {
-                    notifyUser(e.friendlyMessage())
-                }
+    suspend fun choose(player: Player) {
+        if (this.player?.id == player.id) return dismiss()
+        val client = service
+        commandLock.withLock {
+            val state = try {
+                client.playback(player)
+            } catch (e: Exception) {
+                notifyUser(e.friendlyMessage())
+                return
             }
-            refresh(forceQueue = true)
+            currentCoroutineContext().ensureActive()
+            if (client !== service || panel != Panel.Outputs) return
+            preferredId = player.id
+            applyPlayback(state, forceQueue = true)
+            panel = null
+        }
+        if (!preview) viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { store.select(player.id) }
+            } catch (e: Exception) {
+                notifyUser(e.friendlyMessage())
+            }
         }
     }
 
     fun openPlayer() {
         when {
-            playback.current == null -> notifyUser("Choose music to start playing.")
+            playback.current == null -> panel = Panel.Outputs
             queueOrigin != null -> back()
             else -> fullPlayer = true
         }
@@ -266,7 +276,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
             origin != null -> {
                 queueOrigin = null
                 page = origin
-                fullPlayer = true
+                fullPlayer = playback.current != null
                 reload()
             }
             playlist != null -> {
@@ -391,6 +401,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
                 readPlayer(forceQueue)
             } catch (e: Exception) {
                 playbackError = e.friendlyMessage()
+                if (playback.current == null) fullPlayer = false
                 if (page == Page.QUEUE && catalog.isEmpty()) {
                     loading = false
                     catalogError = playbackError
@@ -399,7 +410,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun readPlayer(forceQueue: Boolean) {
+    private suspend fun readPlayer(forceQueue: Boolean, startingPlayback: Boolean = false) {
         val client = service
         val devices = client.players().toMutableList()
         if (client !== service) return
@@ -426,18 +437,24 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val state = client.playback(selected)
-        val current = state.copy(current = state.current?.let(::applyFavorite))
         if (client !== service || selected.id != preferredId) return
+        applyPlayback(state, forceQueue, startingPlayback)
+    }
+
+    private fun applyPlayback(state: Playback, forceQueue: Boolean, startingPlayback: Boolean = false) {
         val old = playback
-        playback = current
+        playback = state.copy(current = state.current?.let(::applyFavorite))
+        // The first queue response after play or jump can still describe the idle queue.
+        if (state.current == null && !startingPlayback) fullPlayer = false
         playbackError = null
-        val queueChanged = old.queueId != current.queueId || old.total != current.total ||
-            old.shuffled != current.shuffled
+        val queueChanged = old.queueId != state.queueId || old.total != state.total ||
+            old.shuffled != state.shuffled
         if (page == Page.QUEUE && (forceQueue || queueChanged)) reload()
     }
 
     private fun command(
         refreshQueue: Boolean = false,
+        startsPlayback: Boolean = false,
         action: suspend MusicService.(Player, Playback) -> Unit,
     ) {
         val selected = player ?: run {
@@ -451,7 +468,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
                 if (selected.id != player?.id || client !== service || playback.queueId != target) return@withLock
                 try {
                     client.action(selected, playback)
-                    if (client === service && selected.id == preferredId) readPlayer(refreshQueue)
+                    if (client === service && selected.id == preferredId) readPlayer(refreshQueue, startsPlayback)
                 } catch (e: Exception) {
                     notifyUser(e.friendlyMessage())
                 }
@@ -506,7 +523,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
 
     fun transport(action: Transport) = command { player, _ -> control(player.id, action) }
 
-    fun play(item: MusicItem, append: Boolean) = command(refreshQueue = true) { player, state ->
+    fun play(item: MusicItem, append: Boolean) = command(refreshQueue = true, startsPlayback = !append) { player, state ->
         play(state.queueId, item.uri, append)
         if (player.id != preferredId || this !== service) return@command
         panel = null
@@ -516,10 +533,11 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun jump(index: Int) = command { player, state ->
+    fun jump(index: Int) = command(startsPlayback = true) { player, state ->
         jump(state.queueId, index)
         if (player.id == preferredId && this === service) {
-            if (queueOrigin != null) back() else fullPlayer = true
+            if (queueOrigin != null) back()
+            fullPlayer = true
         }
     }
 

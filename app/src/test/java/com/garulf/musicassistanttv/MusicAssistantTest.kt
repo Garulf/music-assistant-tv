@@ -199,6 +199,13 @@ class MusicAssistantTest {
     }
 
     @Test
+    fun idleQueueKeepsItsPositionWithoutReportingTheLastSongAsPaused() = runBlocking {
+        respond("""{"queue_id":"room","state":"idle","items":4,"current_item":{"index":2,"queue_item_id":"q1","name":"A"}}""")
+        val state = api.playback(Player("room", "Kitchen"))
+        assertEquals(Playback("room", index = 2, total = 4), state)
+    }
+
+    @Test
     fun readsPartialQueueItemsAndBoundsElapsedTimeByDuration() = runBlocking {
         val track = """{"queue_item_id":"q1","name":"Radio edit","duration":42,"media_item":null}"""
         respond("""{"state":"playing","elapsed_time":12,"elapsed_time_last_updated":1,"current_item":$track}""")

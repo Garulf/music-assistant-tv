@@ -162,8 +162,9 @@ class MusicAssistant internal constructor(baseUrl: String, token: String, http: 
         if (result === JSONObject.NULL) return Playback(player.id)
         val queue = result as? JSONObject ?: invalidResponse()
         val current = queue.optJSONObject("current_item")
-        val media = current?.let { item(it) }
-        val playing = queue.text("state") == "playing"
+        val state = queue.text("state")
+        val media = if (state == "idle") null else current?.let { item(it) }
+        val playing = state == "playing"
         val now = System.currentTimeMillis() / 1000.0
         val updated = queue.optDouble("elapsed_time_last_updated", now)
         val delta = if (playing && updated > 0) (now - updated).coerceAtLeast(0.0) else 0.0
