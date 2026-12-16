@@ -69,7 +69,8 @@ val LocalMixes = staticCompositionLocalOf<ImageBitmap?> { null }
 
 @Composable
 fun MusicApp(model: MusicModel) {
-    BackHandler(enabled = (model.fullPlayer || model.page != Page.HOME) && model.panel == null) {
+    val canGoBack = model.fullPlayer || model.playlist != null || model.page != Page.HOME
+    BackHandler(enabled = canGoBack && model.panel == null) {
         model.back()
     }
     MaterialTheme(colorScheme = darkColorScheme(primary = Blush, surface = Surface, background = Ink)) {
@@ -91,7 +92,11 @@ fun MusicApp(model: MusicModel) {
                         Backdrop()
                         Column(Modifier.fillMaxSize()) {
                             Navigation(model)
-                            if (model.page == Page.HOME) Discover(model) else Browser(model)
+                            when {
+                                model.playlist != null -> Playlist(model)
+                                model.page == Page.HOME -> Discover(model)
+                                else -> Browser(model)
+                            }
                         }
                     } else {
                         Label("Connecting to Music Assistant…", 19, modifier = Modifier.align(Alignment.Center))
@@ -127,7 +132,7 @@ private fun Backdrop() {
 private fun Navigation(model: MusicModel) {
     val update by model.updater.state.collectAsState()
     val home = remember { FocusRequester() }
-    val empty = model.page == Page.HOME && model.shelves.isEmpty()
+    val empty = model.page == Page.HOME && model.playlist == null && model.shelves.isEmpty()
     if (empty && model.panel == null) InitialFocus(home)
     Row(
         Modifier.fillMaxWidth().height(73.dp).padding(horizontal = Edge - 9.dp).focusGroup(),

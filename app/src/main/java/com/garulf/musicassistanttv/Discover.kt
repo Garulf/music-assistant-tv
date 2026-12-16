@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
@@ -42,15 +43,19 @@ fun Discover(model: MusicModel) {
         return
     }
     val initial = remember { FocusRequester() }
+    val returnTo = model.lastPlaylistUri
+    val firstShelf = rows.indexOfFirst { shelf -> shelf.items.any { it.uri == returnTo } }.coerceAtLeast(0)
     InitialFocus(initial)
     LazyColumn(
         Modifier.fillMaxSize(),
+        state = rememberLazyListState(firstShelf),
         contentPadding = PaddingValues(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         itemsIndexed(rows, key = { index, shelf -> "$index:${shelf.title}" }) { index, shelf ->
             val group = remember { BringIntoViewRequester() }
             val scope = rememberCoroutineScope()
+            val firstItem = shelf.items.indexOfFirst { it.uri == returnTo }.coerceAtLeast(0)
             val featured = shelf.items.first().kind == "playlist" && shelf.items.all { it.kind == "playlist" }
             Column(Modifier.fillMaxWidth().bringIntoViewRequester(group)
                 .onFocusChanged { if (it.hasFocus) scope.launch { group.bringIntoView() } }.focusGroup()) {
@@ -59,12 +64,13 @@ fun Discover(model: MusicModel) {
                 }
                 LazyRow(
                     Modifier.fillMaxWidth(),
+                    state = rememberLazyListState(firstItem),
                     contentPadding = PaddingValues(horizontal = Edge - 4.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     itemsIndexed(shelf.items) { position, item ->
-                        val start = if (index == 0 && position == 0) Modifier.focusRequester(initial) else Modifier
-                        val choose = { model.panel = Panel.Actions(item) }
+                        val start = if (index == firstShelf && position == firstItem) Modifier.focusRequester(initial) else Modifier
+                        val choose = { model.openItem(item) }
                         if (featured) PlaylistTile(item, choose, start.width(291.dp))
                         else ArtworkTile(item, choose, start.width(141.dp))
                     }
@@ -97,7 +103,7 @@ private fun PlaylistTile(item: MusicItem, onClick: () -> Unit, modifier: Modifie
             }
             Box(Modifier.size(33.dp).background(Color.White.copy(.20f), CircleShape),
                 contentAlignment = Alignment.Center) {
-                Symbol(Glyph.PLAY, 16.dp, Color.White)
+                Symbol(Glyph.PLAYLIST, 18.dp, Color.White)
             }
         }
     }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -45,6 +46,7 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
     private val favoritesInFlight = mutableSetOf<String>()
     private var connectionJob: Job? = null
     private var catalogJob: Job? = null
+    private var playlistJob: Job? = null
     private var notification: Job? = null
 
     var fullPlayer by mutableStateOf(false)
@@ -58,7 +60,19 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         private set
     var favoriteSection by mutableStateOf(Section.TRACKS)
         private set
+    var libraryListMode by mutableStateOf(false)
+    private var selectedPlaylist by mutableStateOf<MusicItem?>(null)
+    val playlist get() = selectedPlaylist.takeUnless { page == Page.QUEUE }
+    var playlistTracks by mutableStateOf<List<MusicItem>?>(null)
+        private set
+    var playlistError by mutableStateOf<String?>(null)
+        private set
+    var playlistTrackIndex = -1
+        private set
+    var lastPlaylistUri: String? = null
+        private set
     var query by mutableStateOf("")
+        private set
     var server by mutableStateOf("")
         private set
     var ready by mutableStateOf(false)
@@ -203,7 +217,46 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openPlayer() {
-        if (playback.current != null) fullPlayer = true else notifyUser("Choose music to start playing.")
+        when {
+            playback.current == null -> notifyUser("Choose music to start playing.")
+            queueOrigin != null -> back()
+            else -> fullPlayer = true
+        }
+    }
+
+    fun openItem(item: MusicItem, index: Int = -1) {
+        if (item.kind != "playlist") {
+            if (playlist != null) playlistTrackIndex = index
+            panel = Panel.Actions(item)
+            return
+        }
+        selectedPlaylist = item
+        loadPlaylist()
+    }
+
+    fun loadPlaylist() {
+        val item = playlist ?: return
+        playlistJob?.cancel()
+        playlistTrackIndex = -1
+        playlistTracks = null
+        playlistError = null
+        playlistJob = viewModelScope.launch {
+            try {
+                val tracks = service.playlistTracks(item)
+                ensureActive()
+                playlistTracks = tracks.map(::applyFavorite)
+            } catch (e: Exception) {
+                ensureActive()
+                playlistError = e.friendlyMessage()
+            }
+        }
+    }
+
+    private fun closePlaylist() {
+        playlistJob?.cancel()
+        selectedPlaylist = null
+        playlistTracks = null
+        playlistError = null
     }
 
     fun back() {
@@ -211,8 +264,14 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         when {
             fullPlayer -> fullPlayer = false
             origin != null -> {
-                navigate(origin)
+                queueOrigin = null
+                page = origin
                 fullPlayer = true
+                reload()
+            }
+            playlist != null -> {
+                lastPlaylistUri = playlist?.uri
+                closePlaylist()
             }
             else -> navigate(Page.HOME)
         }
@@ -220,6 +279,8 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
 
     fun navigate(destination: Page, filter: Section = section) {
         queueOrigin = if (fullPlayer && destination == Page.QUEUE && page != Page.QUEUE) page else null
+        if (queueOrigin == null) closePlaylist()
+        lastPlaylistUri = null
         fullPlayer = false
         page = destination
         section = filter
@@ -227,8 +288,18 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun filterFavorites(filter: Section) {
+        lastPlaylistUri = null
         favoriteSection = filter
         reload()
+    }
+
+    fun search(text: String) {
+        lastPlaylistUri = null
+        query = text
+        catalogJob?.cancel()
+        catalog = emptyList()
+        catalogError = null
+        loading = text.isNotBlank()
     }
 
     fun reload(more: Boolean = false) {
@@ -405,6 +476,8 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
                 playback = playback.copy(current = playback.current?.let(::applyFavorite))
                 albums = albums.map(::applyFavorite)
                 playlists = playlists.map(::applyFavorite)
+                selectedPlaylist = selectedPlaylist?.let(::applyFavorite)
+                playlistTracks = playlistTracks?.map(::applyFavorite)
                 recommendations = recommendations.map { it.copy(items = it.items.map(::applyFavorite)) }
                 if (item.kind == "track") {
                     favorites = favorites.filter { it.uri != item.uri }
@@ -437,7 +510,10 @@ class MusicModel(app: Application) : AndroidViewModel(app) {
         play(state.queueId, item.uri, append)
         if (player.id != preferredId || this !== service) return@command
         panel = null
-        if (append) notifyUser("Added to queue") else fullPlayer = true
+        if (append) notifyUser("Added to queue") else {
+            if (item.kind == "playlist") playlistTrackIndex = -1
+            fullPlayer = true
+        }
     }
 
     fun jump(index: Int) = command { player, state ->
