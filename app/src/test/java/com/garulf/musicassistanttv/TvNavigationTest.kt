@@ -6,10 +6,13 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -18,6 +21,32 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TvNavigationTest {
     @get:Rule val screen = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun onlyTheFullPlayerRequestsAHiddenStatusBarAndPreviewTitlesStayPrivate() {
+        awaitPreview()
+        fun assertScreen(expected: String) {
+            screen.waitForIdle()
+            val signal = shadowOf(screen.activity.application).broadcastIntents.last {
+                it.action == "com.garulf.musicassistanttv.action.STATUS"
+            }
+            assertEquals(expected, signal.getStringExtra("screen"))
+            assertFalse(signal.hasExtra("title"))
+            assertFalse(signal.getBooleanExtra("local_playing", true))
+        }
+        assertScreen("browse")
+        screen.onNodeWithContentDescription("Now playing").performClick()
+        screen.onNodeWithContentDescription("Pause").performClick()
+        assertScreen("player")
+        screen.onNodeWithContentDescription("Queue").performClick()
+        assertScreen("browse")
+        screen.runOnUiThread { screen.activity.onBackPressedDispatcher.onBackPressed() }
+        assertScreen("player")
+        screen.onNodeWithContentDescription("Close player").performClick()
+        assertScreen("browse")
+        screen.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        assertScreen("background")
+    }
 
     @Test
     fun remoteMovesFocusAndControlsPlayback() {

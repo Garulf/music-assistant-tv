@@ -6,6 +6,7 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.PowerManager
 import com.garulf.musicassistanttv.MusicService
+import com.garulf.musicassistanttv.OverwatchStatus
 import com.garulf.musicassistanttv.Player
 import com.garulf.musicassistanttv.Transport
 import kotlinx.coroutines.CoroutineScope
@@ -14,7 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-internal class SpeakerSession(context: Context, private val scope: CoroutineScope) {
+internal class SpeakerSession(private val context: Context, private val scope: CoroutineScope) {
     private val wakeLock = context.getSystemService(PowerManager::class.java)!!
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MusicAssistantTV:Playback")
         .apply { setReferenceCounted(false) }
@@ -51,6 +52,7 @@ internal class SpeakerSession(context: Context, private val scope: CoroutineScop
             return
         }
         if (refresh?.isActive == true) return
+        OverwatchStatus.speaker(context, playing = true)
         session.isActive = true
         playbackState(true)
         refresh = scope.launch {
@@ -58,6 +60,7 @@ internal class SpeakerSession(context: Context, private val scope: CoroutineScop
                 wakeLock.acquire(90_000)
                 val queue = runCatching { service.playback(target) }.getOrNull()
                 if (!isActive) return@launch
+                OverwatchStatus.speaker(context, playing = true, item = queue?.current)
                 queue?.current?.let { item ->
                     session.setMetadata(
                         MediaMetadata.Builder()
@@ -69,7 +72,7 @@ internal class SpeakerSession(context: Context, private val scope: CoroutineScop
                     )
                     playbackState(true, queue.elapsed * 1000L)
                 }
-                delay(15_000)
+                delay(5_000)
             }
         }
     }
@@ -88,6 +91,7 @@ internal class SpeakerSession(context: Context, private val scope: CoroutineScop
     }
 
     private fun stopRefresh() {
+        OverwatchStatus.speaker(context, playing = false)
         refresh?.cancel()
         refresh = null
         if (wakeLock.isHeld) wakeLock.release()

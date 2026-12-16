@@ -40,6 +40,9 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { model.monitor() }
         }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) { OverwatchStatus.observe(this@MainActivity, model) }
+        }
         setContent { MusicApp(model) }
     }
 }
