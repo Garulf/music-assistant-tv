@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/Garulf/music-assistant-tv/compare/v0.3.0...v0.3.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* combine now playing and speaker selection in one TV control ([a1ec44c](https://github.com/Garulf/music-assistant-tv/commit/a1ec44c435d78ba58e808ad3bd27d05654bdd7fc))
+
 ## [0.3.0](https://github.com/Garulf/music-assistant-tv/compare/v0.2.0...v0.3.0) (2026-12-16)
 
 
